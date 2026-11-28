@@ -518,6 +518,9 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
             return CommandResult(True, response_text="There isn't a pending page read. Say which source to read, such as read the first source.",
                                  open_follow_up=True)
 
+    if answer == 'cancel':
+        return CommandResult(True, response_text="There is no pending action to cancel.")
+
     browser_args = browser_request(normalized_message)
     if browser_args is not None and _mcp_catalog is not None:
         from ai.intents.models import IntentRequest
