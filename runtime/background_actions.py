@@ -58,8 +58,10 @@ class BackgroundActions:
             job = self._jobs.get(key)
             return None if job is None or job.metrics is None else dict(job.metrics)
 
-    def status(self, key):
+    def status(self, key=None):
         with self._lock:
+            if key is None:
+                key = next(reversed(self._jobs), None)
             job = self._jobs.get(key)
             if job is None:
                 return "No matching background action."

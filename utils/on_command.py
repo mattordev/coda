@@ -490,6 +490,9 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
             if callable(callback):
                 return CommandResult(handled=True, response_text=callback(cancel_event))
 
+    if pending is None and normalized_message.casefold().rstrip(".!?") in ("confirm", "approve"):
+        return CommandResult(handled=True, response_text="There is no action waiting for confirmation.")
+
     local_reply = action_command(normalized_message.rstrip(".!?")) or schedule_command(msg.strip())
     if local_reply is not None:
         response, confirm = local_reply
