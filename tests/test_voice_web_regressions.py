@@ -76,6 +76,37 @@ class VoiceWebRegressionTests(unittest.TestCase):
         self.assertIn('does not check',cards[0]['text'])
         self.assertEqual(evidence_cards({'kind':'web_page','text':'PEP 833 — Freezing the HTML simple repository API'},'summarise it'),[])
 
+    def test_grouped_comparison_uses_retained_topic_and_preserves_source_scope(self):
+        text = [
+            'Python packaging uses incremental HTML parsing for repository metadata.',
+            'HTMLParser can struggle to handle complex or malformed HTML documents.',
+        ]
+        for scopes in ((False, False), (True, False), (True, True)):
+            with self.subTest(scopes=scopes):
+                sources = [
+                    {'text': passage, 'status': 'fetched', 'partial': partial,
+                     'extraction_status': 'partial' if partial else 'complete',
+                     'partial_reasons': ['character_limit', 'query_excerpt'] if partial else []}
+                    for passage, partial in zip(text, scopes)
+                ]
+                data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations',
+                        'partial': True, 'sources': sources}
+                reply = interpret_result(ToolResult(True, {'structuredContent': data}),
+                                         'Compare the first two sources.').text
+                for passage in text:
+                    self.assertIn(passage, reply)
+                self.assertEqual(reply.count('(partial text)'), sum(scopes))
+
+    def test_comparison_distinguishes_off_topic_prose_from_navigation(self):
+        result = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'text': 'Home > Python > Documentation > Page Index'},
+            {'status': 'fetched', 'text': 'Saturn is not a rocky planet and has a distinctive ring system.'},
+        ]}
+        reply = compare_evidence(result, 'Compare the first two sources.')
+        self.assertIn('Source 1 returned no substantive evidence', reply)
+        self.assertIn('Source 2 returned text, but it did not address', reply)
+        self.assertNotIn('Saturn', reply)
+
     def test_comparison_labels_failed_empty_and_available_sources(self):
         result={'kind':'web_sources','sources':[{'status':'failed', 'error':{'code':'unsupported_content'}},
             {'status':'fetched','text':''},{'status':'fetched','text':'Threads are particularly useful when tasks are I/O bound.'}]}
