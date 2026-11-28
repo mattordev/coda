@@ -21,6 +21,20 @@ from utils.web_requests import browser_request, normalize_spoken, public_url
 
 
 class VoiceWebRegressionTests(unittest.TestCase):
+    def test_compare_first_two_resolves_current_sources_or_requests_new_search(self):
+        manager = Mock()
+        seed = {'sources': [
+            {'url': 'https://example.org/one'},
+            {'url': 'https://example.org/two'},
+            {'url': 'https://example.org/three'},
+        ]}
+        with patch('ai.mcp.web_sources.source_seed', return_value=seed):
+            plan = plan_sources('Compare the first two sources.', None, manager)
+        self.assertEqual(plan.kind, 'read')
+        self.assertEqual(plan.urls, ('https://example.org/one', 'https://example.org/two'))
+        self.assertEqual(plan_sources('Compare the first two sources.', None, manager).kind, 'clarify')
+        self.assertIsNone(plan_sources('Compare the first two chapters.', None, manager))
+
     def test_browser_voice_dispatch_bypasses_classifier_and_honours_instance(self):
         import utils.on_command as commands
         catalog=Mock()
@@ -63,10 +77,11 @@ class VoiceWebRegressionTests(unittest.TestCase):
         self.assertEqual(evidence_cards({'kind':'web_page','text':'PEP 833 — Freezing the HTML simple repository API'},'summarise it'),[])
 
     def test_comparison_labels_failed_empty_and_available_sources(self):
-        result={'kind':'web_sources','sources':[{'status':'failed'},
+        result={'kind':'web_sources','sources':[{'status':'failed', 'error':{'code':'unsupported_content'}},
             {'status':'fetched','text':''},{'status':'fetched','text':'Threads are particularly useful when tasks are I/O bound.'}]}
         answer=compare_evidence(result,'compare the first and second sources')
         self.assertIn('Source 1 could not be read',answer)
+        self.assertIn('response format is not supported', answer)
         self.assertIn('Source 2 returned no substantive evidence',answer)
         self.assertIn('Source 3: Threads',answer)
         self.assertIn("couldn't obtain enough",answer)

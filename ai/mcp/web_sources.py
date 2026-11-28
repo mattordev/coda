@@ -157,6 +157,10 @@ def plan_sources(message, previous, manager):
             seed = None
         return SourcePlan('read', urls=tuple(urls), seed=seed)
     normalized = selection.casefold().rstrip('.!?')
+    first_group = re.fullmatch(r'(?:the )?first (two|three) (?:sources|results|websites|pages)', normalized)
+    if first_group:
+        normalized = '1 and 2' if first_group[1] == 'two' else '1 and 2 and 3'
+        normalized += ' sources'
     tokens = re.findall(r'\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|[0-9]+)\b', normalized)
     leftover = re.sub(r'\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|[0-9]+|the|and|with|versus|vs|sources?|results?|websites?|pages?)\b|[\s,;:]', '', normalized)
     named = re.fullmatch(r'(?:the )?(?:source|result|page)(?: (?:named|titled))? ["\u201c](.{1,300})["\u201d]', selection.rstrip('.!?'), re.IGNORECASE)

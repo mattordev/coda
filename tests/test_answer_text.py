@@ -28,6 +28,31 @@ class AnswerTextTests(unittest.TestCase):
                     self.assertEqual(result, (None, UNSUPPORTED_COMPLETION_ERROR))
                     self.assertEqual(visible, [])
 
+    def test_unmarked_tool_json_cannot_reach_stream_or_final_answer(self):
+        payload = '{"tool":"coda-websearch","arguments":{"query":"fixture","limit":1}}'
+        for text in (payload, '```json\n' + payload + '\n```', '{"tool_calls":[{}]}'):
+            for split in range(len(text) + 1):
+                visible = []
+                def generate(_messages, cancel_event=None, *, options=None):
+                    options.on_visible_text(text[:split])
+                    options.on_visible_text(text[split:])
+                    return text, None
+                result = call_generation(generate, [], options=GenerationOptions(
+                    on_visible_text=visible.append))
+                self.assertEqual(result, (None, UNSUPPORTED_COMPLETION_ERROR))
+                self.assertEqual(visible, [])
+            self.assertEqual(call_generation(lambda *_a, **_kw: (text, None), []),
+                             (None, UNSUPPORTED_COMPLETION_ERROR))
+
+    def test_ordinary_json_and_fenced_code_remain_readable(self):
+        for text in ('{"temperature":18}', '```python\nprint({"tool": "demo"})\n```'):
+            visible = []
+            guard = AnswerTextGuard(visible.append)
+            for char in text:
+                guard.feed(char)
+            guard.finish()
+            self.assertEqual(''.join(visible), text)
+
     def test_ordinary_code_unicode_and_comparison_signs_are_preserved(self):
         text = "Use google(query='example') in code. Caf\u00e9: x < y; <toolbox>."
         visible = []

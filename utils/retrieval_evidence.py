@@ -4,6 +4,8 @@ import re
 import heapq
 from urllib.parse import urlsplit
 
+from ai.tools.error_feedback import ERROR_EXPLANATIONS
+
 
 _STOP = frozenset(('a an the this that these those what which how why when where does do is are can '
                   'could would should please research search web online explain compare summarise summarize '
@@ -153,7 +155,12 @@ def compare_evidence(data, question):
         if type(original) is int and 1 <= original <= 10:
             number = original
         if source.get('status') != 'fetched':
+            error = source.get('error')
+            code = error.get('code') if isinstance(error, dict) else None
+            explanation = ERROR_EXPLANATIONS.get(code) if isinstance(code, str) else None
             parts.append(f'Source {number} could not be read.')
+            if explanation:
+                parts.append(explanation)
             continue
         cards = evidence_cards({'kind':'web_page','text':source.get('text',''),'query':page.get('query','')},question)
         if not cards:
