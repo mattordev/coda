@@ -56,8 +56,12 @@ class RemoteMCPTests(unittest.TestCase):
         self.addCleanup(cleanup)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
-            if ready.exists():
-                port = int(ready.read_text())
+            try:
+                port = int(ready.read_text(encoding="utf-8"))
+            except (FileNotFoundError, PermissionError):
+                # Windows can temporarily lock a path as it is published.
+                port = None
+            if port is not None:
                 with socket.socket() as connection:
                     if connection.connect_ex(("127.0.0.1", port)) == 0:
                         return f"http://127.0.0.1:{port}/mcp", process, actions
