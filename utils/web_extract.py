@@ -14,6 +14,7 @@ _VOID = frozenset('area base br col embed hr img input link meta param source tr
 _IGNORE = frozenset('script style template svg canvas iframe object nav footer aside'.split())
 _BLOCK = frozenset('address article aside blockquote div dl dt dd fieldset footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section table tr td th ul br'.split())
 _ENCODINGS = frozenset(('utf-8', 'utf-8-sig', 'utf-16', 'utf-16-le', 'utf-16-be', 'cp1252', 'iso8859-1', 'ascii'))
+_HTML_DOCUMENT = re.compile(r'<(?:html|!doctype\s+html)(?=[\s>])', re.IGNORECASE)
 _TAG = re.compile(r'<(?:/?[a-zA-Z]|[!?])')
 _OPAQUE = re.compile(r'<(script|style)(?=[\s/>])', re.IGNORECASE)
 _OPAQUE_END = {tag: re.compile(r'</' + tag + r'\s*>', re.IGNORECASE) for tag in ('script', 'style')}
@@ -258,8 +259,10 @@ def _decode(response, content_type):
     message = Message()
     message['Content-Type'] = content_type
     mime = message.get_content_type()
-    if not content_type and response.body.lstrip().lower().startswith((b'<html', b'<!doctype html')):
-        mime = 'text/html'
+    if not content_type:
+        prefix = response.body[:1024].decode('utf-8-sig', errors='replace').lstrip()
+        if _HTML_DOCUMENT.match(prefix):
+            mime = 'text/html'
     if not (mime in ('text/html', 'application/xhtml+xml', 'text/plain', 'text/markdown', 'application/json')
             or mime.startswith('application/') and mime.endswith('+json')):
         raise NetworkError('unsupported_content', 'That page format is not supported by the text reader.')
@@ -296,7 +299,7 @@ def extract_page(response, *, max_chars=12000, max_links=10, query=None):
         raise NetworkError('unsupported_content', 'The page content type is ambiguous or oversized.')
     content_type = values[0] if values else ''
     mime, encoding, text = _decode(response, content_type)
-    if not content_type and text.lstrip().lower().startswith(('<html', '<!doctype html')):
+    if not content_type and _HTML_DOCUMENT.match(text.lstrip()):
         mime = 'text/html'
     reasons = ['byte_limit'] if response.partial else []
     if response.status == 206:
