@@ -67,6 +67,9 @@ class ScheduleApprovalTests(unittest.TestCase):
             self.assertEqual(_on_command("Did the last background action finish?", {}).response_text, response)
             self.assertEqual(_on_command("What did the last background action return?", {}).response_text, response)
             self.assertEqual(_on_command(f"action status, {job_id.upper()}", {}).response_text, response)
+            self.assertEqual(_on_command("status job one", {}).response_text, response)
+            self.assertIn("Job 1 has finished", _on_command("show my background jobs", {}).response_text)
+            self.assertIn("No matching", _on_command("cancel job two", {}).response_text)
             self.assertIn("invalid", _on_command(f"action status, {job_id}1", {}).response_text)
 
     @unittest.skipUnless(sys.platform in ("win32", "linux"), "Windows and Linux process ownership")
@@ -97,7 +100,7 @@ class ScheduleApprovalTests(unittest.TestCase):
                 sleep(0.05)
             self.assertIn("CPU seconds", response)
             self.assertIn("MiB of resident memory", response)
-            self.assertIn("Cancellation requested", call("action cancel " + job_id))
+            self.assertIn("Cancellation requested", call("cancel job one"))
             self.assertTrue(jobs.close(5))
             self.assertIn("cancelled", call("action status " + job_id))
             self.assertIn("No live resource", call(inspect))
