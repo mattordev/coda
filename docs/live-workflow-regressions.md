@@ -18,9 +18,9 @@ environment active. They use controlled provider responses and local fixtures.
 | Compare sources when the reader returns unsupported content or a navigation-only page | Distinguish a reader error from a successful read without substantive evidence. |
 | Say “was that it?” after a tool reply | Handle the follow-up in context. A classifier prediction of `connected` is rejected without connectivity language. |
 | Say “confirm” with no pending action | Report that no action is awaiting approval. |
-| Request an approved test action in the background, confirm, then ask “did the last background action finish?” | Report the most recently submitted owned job. The same record supplies explicit ID-based status. |
+| Request an approved test action in the background, confirm, then ask “did the last background action finish?” | Report the most recently submitted owned job. The same record supplies status by job number or full ID. |
 | Force two provider errors followed by a successful attempt | Report recovery while the next eligible attempt runs. Cooldown skips and cancellations do not count as failures. |
-| Play background speech containing “system” with the default wakewords and no follow-up window | Treat it as ambient speech. Existing installations can edit their saved wakeword list. |
+| Play background speech containing “system” with the default wakewords and no follow-up window | Treat it as ambient speech. An untouched legacy default list is corrected at load time. Custom lists retain their configured entries. |
 
 Use an operator-approved, harmless test action, such as a configured Python
 version check, for the live job replay. Exercise scheduling in a temporary
@@ -60,6 +60,25 @@ source follow-up before the classifier runs. The earlier matched sample in the
 benchmark report was 9/9 with a 4.131-second median under the optimized settings.
 Use its recorded catalogue and settings for historical comparisons.
 
+### Local classifier run, 28 November 2026
+
+The configured llama.cpp model ran the three public fixtures sequentially in
+optimized mode, with thinking disabled, a 256-token output cap, a 45-second
+per-call timeout and prompt caching disabled for the requests. Model residency
+was uncontrolled. No tool actions were exercised in this measurement.
+
+| Fixture | Result | Wall time | First visible token |
+| --- | --- | ---: | ---: |
+| Fusion 360 web search | Correct search intent and query | 4.926 s | 3.234 s |
+| ?Was that it?? | Correctly abstained | 3.822 s | 3.031 s |
+| ?Compare the first two sources? | Incomplete response, JSON decoding failed | 1.072 s | unavailable |
+
+Two of three scored correctly. Median completion time for the two successful
+calls was 4.374 seconds. An isolated repeat of the source case timed out at
+45 seconds. Neither failure produced an accepted wrong intent. The full
+runtime regression checks that the same source phrase resolves through the
+contextual handler, so this provider failure cannot block that follow-up.
+
 ## Tool phrasing
 
 | Example | Existing contract |
@@ -69,4 +88,4 @@ Use its recorded catalogue and settings for historical comparisons.
 | “Read the first source” | Read a specific retained result under the current reader policy. |
 | “Take a browser screenshot of docs.python.org” | Use the enabled browser and retain a local PNG. |
 | “Run action Python version in background” | Propose a configured fixed action. A separate approval is required before the job starts. |
-| “Cancel” | Reject a pending proposal when one exists. Use the explicit job cancellation command with an ID to stop a running job. |
+| “Cancel” | Reject a pending proposal when one exists. Use ?cancel job one? or the explicit cancellation command with a full ID to stop a running job. |
