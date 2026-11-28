@@ -64,7 +64,12 @@ class ScheduleApprovalTests(unittest.TestCase):
                 sleep(0.05)
             self.assertIn("Exit code: 0", response)
             self.assertEqual(_on_command("action status", {}).response_text, response)
+            self.assertEqual(_on_command("Did the last background action finish?", {}).response_text, response)
+            self.assertEqual(_on_command("What did the last background action return?", {}).response_text, response)
             self.assertEqual(_on_command(f"action status, {job_id.upper()}", {}).response_text, response)
+            self.assertEqual(_on_command("status job one", {}).response_text, response)
+            self.assertIn("Job 1 has finished", _on_command("show my background jobs", {}).response_text)
+            self.assertIn("No matching", _on_command("cancel job two", {}).response_text)
             self.assertIn("invalid", _on_command(f"action status, {job_id}1", {}).response_text)
 
     @unittest.skipUnless(sys.platform in ("win32", "linux"), "Windows and Linux process ownership")
@@ -95,7 +100,7 @@ class ScheduleApprovalTests(unittest.TestCase):
                 sleep(0.05)
             self.assertIn("CPU seconds", response)
             self.assertIn("MiB of resident memory", response)
-            self.assertIn("Cancellation requested", call("action cancel " + job_id))
+            self.assertIn("Cancellation requested", call("cancel job one"))
             self.assertTrue(jobs.close(5))
             self.assertIn("cancelled", call("action status " + job_id))
             self.assertIn("No live resource", call(inspect))
@@ -174,6 +179,24 @@ class ScheduleApprovalTests(unittest.TestCase):
             self.assertIn("Python ", response)
             self.assertFalse(cancel_pending_confirmation())
 
+    def test_expired_or_displaced_approval_cannot_run(self):
+        from utils.on_command import _on_command, cancel_pending_confirmation
+
+        self.addCleanup(cancel_pending_confirmation)
+        with (
+            patch.dict(os.environ, {"CODA_SYSTEM_POLICY": str(self.policy)}),
+            patch("utils.on_command.time.monotonic", side_effect=[100.0, 160.0, 200.0]),
+            patch("runtime.action_commands._execute") as execute,
+        ):
+            self.assertIn("Say confirm", _on_command("run action probe", {}).response_text)
+            self.assertIn("expired", _on_command("confirm", {}).response_text)
+            self.assertIn("no action waiting", _on_command("confirm", {}).response_text)
+            self.assertIn("Say confirm", _on_command("run action probe", {}).response_text)
+            self.assertIn("invalid", _on_command("action status invalid-id", {}).response_text)
+            self.assertIn("no action waiting", _on_command("confirm", {}).response_text)
+            self.assertIn("no pending action", _on_command("cancel", {}).response_text)
+            execute.assert_not_called()
+
     def test_spoken_action_variants_require_confirmation_and_reject_ambiguity(self):
         from utils.on_command import _on_command, cancel_pending_confirmation
 
@@ -182,7 +205,8 @@ class ScheduleApprovalTests(unittest.TestCase):
         self.policy.write_text(json.dumps(settings), encoding="utf-8")
         with patch.dict(os.environ, {"CODA_SYSTEM_POLICY": str(self.policy)}):
             for request in ("runActionPython-version.", "runActionPythonVersion",
-                            "run action Python version", "run action Python dash version"):
+                            "run action Python version", "run action Python dash version",
+                            "run action, Python version"):
                 with self.subTest(request=request):
                     reply = _on_command(request, {})
                     self.assertIn("Run the approved action python-version?", reply.response_text)

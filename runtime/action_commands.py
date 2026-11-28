@@ -11,6 +11,12 @@ from runtime.schedule_commands import configured_policy_path
 from runtime.system_policy import load_system_policy
 
 background_actions = BackgroundActions()
+_SPOKEN_NUMBERS = {
+    word: number for number, word in enumerate(
+        "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(),
+        1,
+    )
+}
 
 
 def _execute(policy_path, fingerprint, name, background, stop, publish_metrics=None):
@@ -45,10 +51,10 @@ def _start_background(work, stop):
     if stop is not None and stop.is_set():
         return "Action cancelled."
     try:
-        key = background_actions.submit(work)
+        key, number = background_actions.submit(work)
     except (ValueError, RuntimeError):
         return "No background action slot is available."
-    return f"Background action queued. Job ID: {key}."
+    return f"Background action queued as job {number}. Job ID: {key}."
 
 
 def action_command(message):
@@ -62,7 +68,22 @@ def action_command(message):
                 f"and uses {metrics['resident_bytes'] / 1024**2:.1f} MiB of resident memory."), None
     if message.casefold() == "action inspect" or message.casefold().startswith("action inspect "):
         return "Supply the background job ID returned by CODA.", None
-    if message.casefold() in ("action status", "latest action status", "status of the last background action"):
+    normalized = message.casefold()
+    if normalized in ("action jobs", "show my background jobs"):
+        return background_actions.list_jobs(), None
+    numbered_job = re.fullmatch(r"(?:action )?(status|cancel) job ([0-9]{1,9}|[a-z]+)", normalized)
+    if numbered_job:
+        reference = numbered_job[2]
+        number = int(reference) if reference.isdecimal() else _SPOKEN_NUMBERS.get(reference)
+        if not number:
+            return "Use the job number returned by CODA.", None
+        operation = background_actions.status if numbered_job[1] == "status" else background_actions.cancel
+        return operation(number), None
+    if normalized in (
+        "action status", "latest action status", "status of the last background action",
+        "is the last background action still running", "did the last background action finish",
+        "what did the last background action return", "what's my latest job doing",
+    ):
         return background_actions.status(), None
     job = re.fullmatch(r"action (status|cancel)[\s,.]+([0-9a-f]{32})", message, re.IGNORECASE | re.ASCII)
     if job is not None:
@@ -72,7 +93,7 @@ def action_command(message):
         return "That job ID is invalid. Say action status for the latest background action.", None
     match = None
     if len(message) <= 128:
-        match = re.fullmatch(r"run *action *([a-z][a-z0-9_-]*(?: +[a-z0-9_-]+)*?)( in background)?",
+        match = re.fullmatch(r"run *action[ ,]*([a-z][a-z0-9_-]*(?: +[a-z0-9_-]+)*?)( in background)?",
                              message, re.IGNORECASE | re.ASCII)
     if match is None or len(match[1]) > 64:
         if re.match(r"run *action", message, re.IGNORECASE | re.ASCII):

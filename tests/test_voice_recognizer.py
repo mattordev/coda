@@ -27,6 +27,30 @@ def _captured_phrase(
 
 
 class VoiceRecognizerTests(unittest.TestCase):
+    def test_unintelligible_speech_notices_are_rate_limited_in_debug_mode(self):
+        stop = Event()
+        times = iter([10.0, 11.0, 15.0])
+
+        def clock():
+            try:
+                return next(times)
+            except StopIteration:
+                stop.set()
+                return 16.0
+
+        with (
+            patch.object(voice_recognizer.sr, 'Recognizer', return_value=MagicMock(energy_threshold=100)),
+            patch.object(voice_recognizer, '_get_microphone', return_value=MagicMock()),
+            patch.object(voice_recognizer, 'listen_for_phrase', side_effect=voice_recognizer.sr.UnknownValueError),
+            patch.object(voice_recognizer, 'monotonic', side_effect=clock),
+            patch.object(voice_recognizer.runtime_state, 'is_debug_enabled', return_value=True),
+            patch('builtins.print') as output,
+        ):
+            voice_recognizer.run(['coda'], {}, stop_event=stop, request_queue=RuntimeQueue())
+        notices = [call for call in output.call_args_list if
+                   call.args[0] == 'Heard audio but could not understand speech.']
+        self.assertEqual(len(notices), 2)
+
     def test_dashboard_write_denials_do_not_stop_current_or_next_voice_request(self):
         stop, requests = Event(), RuntimeQueue()
         recognizer = MagicMock()

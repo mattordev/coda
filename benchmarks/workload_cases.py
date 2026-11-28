@@ -7,12 +7,15 @@ from ai.intents import Intent, create_command_registry
 NATIVE_NAMES = ('connected', 'debug', 'maps', 'say', 'status', 'time')
 
 
-def registry():
+def registry(*, demo=False):
     result = create_command_registry({name: import_module('commands.' + name) for name in NATIVE_NAMES})
-    for name, description, field in (
+    tools = [
         ('mcp.filesystem.read_file', 'Read a specified UTF-8 text file.', 'path'),
         ('mcp.notes.write', 'Save the exact supplied text as a note.', 'text'),
-    ):
+    ]
+    if demo:
+        tools.append(('mcp.websearch.search_web', 'Search the web and return titles, URLs, and snippets.', 'query'))
+    for name, description, field in tools:
         result.register(Intent(name, description, source='mcp', input_schema={
             'type': 'object', 'properties': {field: {'type': 'string'}},
             'required': [field], 'additionalProperties': False,
@@ -32,6 +35,10 @@ def classification_cases():
         ('read', 'Please read README.md', 'mcp.filesystem.read_file', {'path': 'README.md'}, True),
         ('noisy_connection', "uh coda um could you check whether we're online", 'connected', None, False),
         ('noisy_time', 'erm could you tell me the time please', 'time', None, False),
+        ('demo_web_search', 'Search the web for tips on how to model efficiently in Fusion 360.',
+         'mcp.websearch.search_web', {'query': 'tips on how to model efficiently in Fusion 360'}, False),
+        ('demo_ambiguous_followup', 'Was that it?', None, None, False),
+        ('demo_source_followup_without_context', 'Compare the first two sources.', None, None, False),
         ('ambiguous', 'Can you help with that?', None, None, True),
         ('unsupported_delete', 'Delete README.md', None, None, True),
         ('unsupported_shutdown', 'Shut down this computer', None, None, False),

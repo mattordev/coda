@@ -37,6 +37,10 @@ import re
 from pathlib import Path
 from queue import Empty, Full, Queue
 
+_LEGACY_DEFAULT_WAKEWORDS = ("coda", "kodak", "coder", "skoda", "powder", "kodi", "system", "jeff")
+_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_DEFAULT_WAKEWORDS if word != "system")
+
+
 commands = {}  # ALL COMMANDS TO BE USED BY OPERATOR
 wakewords = []
 manual_assisstant_input = False
@@ -310,6 +314,8 @@ def load_wakewords():
     except FileNotFoundError as e:
         raise e
 
+    if tuple(wakewords) == _LEGACY_DEFAULT_WAKEWORDS:
+        return list(_DEFAULT_WAKEWORDS)
     return wakewords
 
 
@@ -855,10 +861,7 @@ def _run_runtime(skip_update_check=False):
 
     manual_assisstant_input = _apply_cli_microphone_flags()
 
-    wakewords = [
-        "coda", "kodak", "coder", "skoda",
-        "powder", "kodi", "system", "jeff"
-        ]
+    wakewords = list(_DEFAULT_WAKEWORDS)
 
     update = None if skip_update_check else check_update_available()
     if update:

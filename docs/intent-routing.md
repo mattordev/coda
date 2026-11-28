@@ -142,3 +142,25 @@ Run the complete test suite with:
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+## Runtime boundaries and extension points
+
+The runtime creates a request context before calling `utils/on_command.py`.
+Pending approvals, explicit system operations, and recognized contextual tool
+follow-ups can resolve there before generic intent dispatch. MCP discovery
+populates the same registry as native commands. Tool argument validation,
+permissions, confirmation, and execution remain downstream of selection.
+Ordinary conversation uses the provider router only after the current request
+has no accepted tool route.
+
+A future strategy can return the existing `IntentResult` contract and be
+registered through `ai/intents/factory.py`. Its confidence and clarification
+behavior must be evaluated against the current strategy order and thresholds.
+Preserve cancellation, trace correlation, privacy at provider boundaries, and
+the dispatcher's independent validation and approval checks. Tool metadata and
+the active catalogue can change as discovery or permissions change. Any strategy
+that caches candidates must account for those changes.
+
+Use the [live workflow regression baseline](live-workflow-regressions.md) to
+check resolved routes, false acceptances, and provider latency before changing
+strategy order or enabling a new strategy.
