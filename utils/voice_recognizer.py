@@ -444,7 +444,8 @@ def run(
         except sr.UnknownValueError:
             if stop_event is not None and stop_event.is_set():
                 return
-            print("Heard audio but could not understand speech.")
+            if debug_enabled or active_follow_up_state.is_active() or mode == 'response':
+                print("Heard audio but could not understand speech.")
             continue
         except sr.RequestError as e:
             if stop_event is not None and stop_event.is_set():

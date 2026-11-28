@@ -857,7 +857,7 @@ def _run_runtime(skip_update_check=False):
 
     wakewords = [
         "coda", "kodak", "coder", "skoda",
-        "powder", "kodi", "system", "jeff"
+        "powder", "kodi", "jeff"
         ]
 
     update = None if skip_update_check else check_update_available()
