@@ -1,5 +1,6 @@
 """Interactive foreground execution of operator-defined local actions."""
 
+from dataclasses import dataclass
 from functools import partial
 import re
 from threading import Event
@@ -47,6 +48,12 @@ def _execute(policy_path, fingerprint, name, background, stop, publish_metrics=N
     return "\n".join(lines)
 
 
+@dataclass(frozen=True)
+class BackgroundSubmission:
+    job_id: str
+    number: int
+
+
 def _start_background(work, stop):
     if stop is not None and stop.is_set():
         return "Action cancelled."
@@ -54,7 +61,7 @@ def _start_background(work, stop):
         key, number = background_actions.submit(work)
     except (ValueError, RuntimeError):
         return "No background action slot is available."
-    return f"Background action queued as job {number}. Job ID: {key}."
+    return BackgroundSubmission(key, number)
 
 
 def action_command(message):

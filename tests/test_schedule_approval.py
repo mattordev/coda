@@ -54,8 +54,9 @@ class ScheduleApprovalTests(unittest.TestCase):
             self.action["background"] = True
             self.write_policy()
             self.assertIn("Say confirm", _on_command(message, {}).response_text)
-            queued = _on_command("confirm", {}).response_text
-            job_id = queued.split("Job ID: ")[1].rstrip(".")
+            queued = _on_command("confirm", {})
+            self.assertEqual(queued.speech_text, "Background action queued as job 1.")
+            job_id = queued.response_text.split("Job ID: ")[1].rstrip(".")
             self.assertRegex(job_id, r"^[0-9a-f]{32}$")
             status = "action status " + job_id
             deadline = monotonic() + 5

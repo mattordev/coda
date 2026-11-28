@@ -89,3 +89,22 @@ contextual handler, so this provider failure cannot block that follow-up.
 | “Take a browser screenshot of docs.python.org” | Use the enabled browser and retain a local PNG. |
 | “Run action Python version in background” | Propose a configured fixed action. A separate approval is required before the job starts. |
 | “Cancel” | Reject a pending proposal when one exists. Use ?cancel job one? or the explicit cancellation command with a full ID to stop a running job. |
+
+## Voice activation and approval timing
+
+A standalone wakeword opens the configured voice follow-up window. The
+listener reports that it is waiting. Say the next request within that window
+or say “Coda, stop” to close it. A wakeword by itself does not call a model.
+
+Switching between voice and manual input leaves any pending approval in the
+shared operator session. Its original expiry and permission checks still
+apply. “Coda, cancel” clears the proposal and reports the cancellation.
+Cancel running background jobs by their job number and manage schedules
+through the schedule commands.
+
+Wait for the approval prompt to finish before speaking a confirmation. The
+listener opens the follow-up window on successful playback completion.
+Speech captured during playback is ignored for confirmation so that speaker
+echo cannot approve an action. Full-duplex interruption is tracked in #206.
+Job submissions speak the session-local job number and retain the full ID in
+the console response.

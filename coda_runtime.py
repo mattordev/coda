@@ -374,7 +374,10 @@ def _is_latest_request(request_id: str | None) -> bool:
 
 def cancel_active_request() -> str | None:
     """Request cancellation of the active runtime request."""
-    command.cancel_pending_confirmation()
+    follow_up_state.close()
+    approval_cancelled = command.cancel_pending_confirmation()
+    if approval_cancelled:
+        print("[RUNTIME] Pending approval cancelled.", flush=True)
     request_id = active_request_state.cancel_active()
     speech_cancel_event = runtime_queues.speech.cancel_current()
     playback_cancelled = (
@@ -390,10 +393,8 @@ def cancel_active_request() -> str | None:
     )
 
     if request_id is None and not speech_cancelled:
-        print(
-            "[RUNTIME] No active request to cancel",
-            flush=True,
-        )
+        if not approval_cancelled:
+            print("[RUNTIME] No active request, speech, or pending approval to cancel.", flush=True)
         return None
 
     if runtime_state.is_debug_enabled(default=False):
@@ -526,7 +527,8 @@ def _execution_loop(stop_event):
                         runtime_queues.speech.put(
                             SpeechTask(
                                 request_id=request.request_id,
-                                text=execution_result.response_text,
+                                text=getattr(command_result, "speech_text", None)
+                                or execution_result.response_text,
                                 cancel_event=request.cancel_event,
                                 open_follow_up=execution_result.open_follow_up,
                                 metrics=metrics,
