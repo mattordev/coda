@@ -145,6 +145,15 @@ def compare_evidence(data, question):
         return None
     if not isinstance(sources,list):
         return 'The tool returned no source observations I can compare.'
+    # Selection words are source references, not the topic of the comparison.
+    selector = re.fullmatch(
+        r'compare (?:the )?first (?:two|three) (?:sources|results|websites|pages)[.!?]?',
+        question.strip(), re.IGNORECASE,
+    )
+    topic = '' if selector else question
+    retained_query = page.get('query')
+    if not query_terms(topic) and isinstance(retained_query, str):
+        topic = retained_query or topic
     parts = []
     available = 0
     for number, source in enumerate(sources[:3],1):
@@ -165,12 +174,17 @@ def compare_evidence(data, question):
         if source.get('extraction_status') == 'empty':
             parts.append(f'Source {number} was fetched, but no readable page text was extracted.')
             continue
-        cards = evidence_cards({'kind':'web_page','text':source.get('text',''),'query':page.get('query','')},question)
+        observation = {'kind': 'web_page', 'text': source.get('text', '')}
+        cards = evidence_cards(observation, topic)
         if not cards:
-            parts.append(f'Source {number} returned no substantive evidence for this comparison.')
+            if evidence_cards(observation, ''):
+                parts.append(f'Source {number} returned text, but it did not address the comparison topic.')
+            else:
+                parts.append(f'Source {number} returned no substantive evidence for this comparison.')
             continue
         available += 1
-        parts.append(f"Source {number}: " + cards[0]['text'])
+        scope = ' (partial text)' if source.get('partial') or source.get('extraction_status') == 'partial' else ''
+        parts.append(f"Source {number}{scope}: " + cards[0]['text'])
     if available < 2:
         parts.insert(0,"I couldn't obtain enough readable sources for a full comparison.")
     return ' '.join(parts)

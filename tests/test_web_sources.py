@@ -450,7 +450,7 @@ class SourceConversationTests(unittest.TestCase):
                     'type': 'object', 'properties': properties, 'required': ['query' if name == 'search_web' else 'url'],
                     'additionalProperties': False}}]})
             self.calls.append((name, deepcopy(options['arguments'])))
-            return replace(search_result(), host_context=None) if name == 'search_web' else page_result(options['arguments']['url'])
+            return replace(search_result(), host_context=None) if name == 'search_web' else page_result(options['arguments']['url'], text='The parser is useful for incremental reading.')
         transport = Mock()
         transport.request.side_effect = request
         self.manager = LocalMCPManager([search, reader], transport=transport)
@@ -506,6 +506,8 @@ class SourceConversationTests(unittest.TestCase):
         with patch.object(runtime, 'route_request') as conversational:
             compared = runtime.run('Compare the first two sources.', {})
         conversational.assert_not_called()
+        self.assertIn('Source 1: The parser is useful', compared.response_text)
+        self.assertIn('Source 2: The parser is useful', compared.response_text)
         self.assertTrue(compared.tool_result.success)
         self.assertEqual([item[1]['url'] for item in self.calls[-2:]],
                          ['https://example.com/1', 'https://example.com/2'])
