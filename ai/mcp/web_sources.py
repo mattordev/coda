@@ -286,10 +286,12 @@ def run_sources(plan, catalog, message, *, cancel_event=None):
                 and payload.get('kind') == 'web_page' and payload.get('observation') == 'fetched_text'
                 and isinstance(payload.get('text'), str) and _source_url(payload.get('url'))):
             page = {key: deepcopy(payload[key]) for key in (
-                'url', 'title', 'text', 'partial', 'partial_reasons', 'observed_at', 'observation', 'extraction_method') if key in payload}
+                'url', 'title', 'text', 'partial', 'partial_reasons', 'observed_at', 'observation',
+                'extraction_method', 'extraction_status') if key in payload}
             if len(page['text']) > chars:
                 page['text'] = page['text'][:chars]
                 page['partial'] = True
+                page['extraction_status'] = 'partial'
                 page['partial_reasons'] = ['workflow_character_limit']
             page.update(requested_url=url, status='fetched')
             observations.append(page)

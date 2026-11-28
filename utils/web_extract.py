@@ -328,9 +328,11 @@ def extract_page(response, *, max_chars=12000, max_links=10, query=None):
     if query and len(text) > max_chars:
         text = query_excerpt(text, query, max_chars)
         reasons.append('query_excerpt')
+    extraction_status = 'empty' if not text.strip() else 'partial' if reasons else 'complete'
     return {'kind': 'web_page', 'observation': 'fetched_text', 'requested_url': response.requested_url,
             'url': response.final_url, 'title': title, 'description': description, 'language': language,
             'content_type': mime, 'encoding': encoding, 'status': response.status, 'text': text[:max_chars],
             'partial': bool(reasons), 'partial_reasons': reasons, 'extraction_method': method,
+            'extraction_status': extraction_status,
             'bytes_read': len(response.body), 'response_bytes_received': response.wire_bytes,
             'redirects': response.redirects, 'links': links, 'links_truncated': links_truncated}

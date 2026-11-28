@@ -162,6 +162,9 @@ def compare_evidence(data, question):
             if explanation:
                 parts.append(explanation)
             continue
+        if source.get('extraction_status') == 'empty':
+            parts.append(f'Source {number} was fetched, but no readable page text was extracted.')
+            continue
         cards = evidence_cards({'kind':'web_page','text':source.get('text',''),'query':page.get('query','')},question)
         if not cards:
             parts.append(f'Source {number} returned no substantive evidence for this comparison.')
