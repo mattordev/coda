@@ -503,6 +503,12 @@ class SourceConversationTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         runtime.run('summarise the first source', {})
         self.assertEqual(self.calls[-1][1]['url'], 'https://example.com/1')
+        with patch.object(runtime, 'route_request') as conversational:
+            compared = runtime.run('Compare the first two sources.', {})
+        conversational.assert_not_called()
+        self.assertTrue(compared.tool_result.success)
+        self.assertEqual([item[1]['url'] for item in self.calls[-2:]],
+                         ['https://example.com/1', 'https://example.com/2'])
 
     def test_cancelled_request_does_not_discard_previous_completed_sources(self):
         runtime.run('mcp.search.search_web {"query":"parser"}', {})
