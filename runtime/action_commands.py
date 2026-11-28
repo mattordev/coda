@@ -62,14 +62,20 @@ def action_command(message):
                 f"and uses {metrics['resident_bytes'] / 1024**2:.1f} MiB of resident memory."), None
     if message.casefold() == "action inspect" or message.casefold().startswith("action inspect "):
         return "Supply the background job ID returned by CODA.", None
-    job = re.fullmatch(r"action (status|cancel) ([0-9a-f]{32})", message, re.IGNORECASE | re.ASCII)
+    if message.casefold() in ("action status", "latest action status", "status of the last background action"):
+        return background_actions.status(), None
+    job = re.fullmatch(r"action (status|cancel)[\s,.]+([0-9a-f]{32})", message, re.IGNORECASE | re.ASCII)
     if job is not None:
         operation = background_actions.status if job[1].lower() == "status" else background_actions.cancel
         return operation(job[2].lower()), None
-    match = re.fullmatch(r"run action ([a-z][a-z0-9_-]{0,63})( in background)?",
-                         message, re.IGNORECASE | re.ASCII)
-    if match is None:
-        if message.casefold().startswith("run action "):
+    if re.match(r"action (?:status|cancel)\b", message, re.IGNORECASE | re.ASCII):
+        return "That job ID is invalid. Say action status for the latest background action.", None
+    match = None
+    if len(message) <= 128:
+        match = re.fullmatch(r"run *action *([a-z][a-z0-9_-]*(?: +[a-z0-9_-]+)*?)( in background)?",
+                             message, re.IGNORECASE | re.ASCII)
+    if match is None or len(match[1]) > 64:
+        if re.match(r"run *action", message, re.IGNORECASE | re.ASCII):
             return "Supply one approved action name without additional arguments.", None
         return None
     name = match[1].lower()
@@ -79,6 +85,14 @@ def action_command(message):
         if path is None:
             return "System execution is disabled.", None
         policy = load_system_policy(path)
+        if not any(action.name == name for action in policy.actions):
+            # Whisper can omit separators or turn a hyphen into a space.
+            spoken_name = re.sub(r"[-_ ]", "", re.sub(r" +(?:dash|hyphen|underscore) +", "-", name))
+            matches = [action.name for action in policy.actions
+                       if re.sub(r"[-_]", "", action.name) == spoken_name]
+            if len(matches) != 1:
+                return "That action is unavailable or ambiguous. Use its configured name without additional arguments.", None
+            name = matches[0]
         policy.action(name, background=background)
     except (OSError, ValueError):
         return "That action is unavailable under the current system policy.", None

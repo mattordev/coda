@@ -63,6 +63,9 @@ class ScheduleApprovalTests(unittest.TestCase):
                 self.assertLess(monotonic(), deadline)
                 sleep(0.05)
             self.assertIn("Exit code: 0", response)
+            self.assertEqual(_on_command("action status", {}).response_text, response)
+            self.assertEqual(_on_command(f"action status, {job_id.upper()}", {}).response_text, response)
+            self.assertIn("invalid", _on_command(f"action status, {job_id}1", {}).response_text)
 
     @unittest.skipUnless(sys.platform in ("win32", "linux"), "Windows and Linux process ownership")
     def test_inspection_reads_only_live_owned_jobs(self):
@@ -169,6 +172,26 @@ class ScheduleApprovalTests(unittest.TestCase):
             response = _on_command("confirm", {}).response_text
             self.assertIn("Exit code: 0", response)
             self.assertIn("Python ", response)
+            self.assertFalse(cancel_pending_confirmation())
+
+    def test_spoken_action_variants_require_confirmation_and_reject_ambiguity(self):
+        from utils.on_command import _on_command, cancel_pending_confirmation
+
+        self.addCleanup(cancel_pending_confirmation)
+        settings = {"enabled": True, "actions": {"python-version": self.action}}
+        self.policy.write_text(json.dumps(settings), encoding="utf-8")
+        with patch.dict(os.environ, {"CODA_SYSTEM_POLICY": str(self.policy)}):
+            for request in ("runActionPython-version.", "runActionPythonVersion",
+                            "run action Python version", "run action Python dash version"):
+                with self.subTest(request=request):
+                    reply = _on_command(request, {})
+                    self.assertIn("Run the approved action python-version?", reply.response_text)
+                    self.assertTrue(reply.open_follow_up)
+                    self.assertIn("cancelled", _on_command("cancel", {}).response_text)
+                    self.assertIn("no action waiting", _on_command("confirm", {}).response_text)
+            settings["actions"]["python_version"] = self.action
+            self.policy.write_text(json.dumps(settings), encoding="utf-8")
+            self.assertIn("ambiguous", _on_command("runActionPythonVersion", {}).response_text)
             self.assertFalse(cancel_pending_confirmation())
 
     def test_confirmed_edit_cannot_overwrite_a_newer_definition(self):
