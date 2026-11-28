@@ -6,6 +6,7 @@ import http.client
 import speech_recognition as sr
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import monotonic
 # import pocketsphinx5 as ps5
 import utils.dashboard_state as dashboard_state
 import utils.on_command as command
@@ -248,6 +249,8 @@ def run(
         return
 
     previous_status = None
+    last_unintelligible_notice = float('-inf')
+
     def current_capture_state():
         return VoiceCaptureState(
             follow_up_active=active_follow_up_state.is_active(),
@@ -444,8 +447,11 @@ def run(
         except sr.UnknownValueError:
             if stop_event is not None and stop_event.is_set():
                 return
-            if debug_enabled or active_follow_up_state.is_active() or mode == 'response':
+            now = monotonic()
+            if (now - last_unintelligible_notice >= 5
+                    and (debug_enabled or active_follow_up_state.is_active() or mode == 'response')):
                 print("Heard audio but could not understand speech.")
+                last_unintelligible_notice = now
             continue
         except sr.RequestError as e:
             if stop_event is not None and stop_event.is_set():
