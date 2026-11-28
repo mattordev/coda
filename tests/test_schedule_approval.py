@@ -198,6 +198,18 @@ class ScheduleApprovalTests(unittest.TestCase):
             self.assertIn("no pending action", _on_command("cancel", {}).response_text)
             execute.assert_not_called()
 
+    def test_clearing_expired_approval_does_not_report_a_pending_action(self):
+        from utils.on_command import _on_command, cancel_pending_confirmation
+
+        self.addCleanup(cancel_pending_confirmation)
+        with (
+            patch.dict(os.environ, {"CODA_SYSTEM_POLICY": str(self.policy)}),
+            patch("utils.on_command.time.monotonic", side_effect=[100.0, 160.0]),
+        ):
+            self.assertIn("Say confirm", _on_command("run action probe", {}).response_text)
+            self.assertFalse(cancel_pending_confirmation())
+        self.assertIn("no action waiting", _on_command("confirm", {}).response_text)
+
     def test_spoken_action_variants_require_confirmation_and_reject_ambiguity(self):
         from utils.on_command import _on_command, cancel_pending_confirmation
 

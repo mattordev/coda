@@ -92,8 +92,8 @@ contextual handler, so this provider failure cannot block that follow-up.
 
 ## Voice activation and approval timing
 
-A standalone wakeword opens the configured voice follow-up window. The
-listener reports that it is waiting. Say the next request within that window
+A standalone wakeword opens the configured voice follow-up window for at most
+30 seconds. The listener reports that it is waiting. Say the next request within that window
 or say “Coda, stop” to close it. A wakeword by itself does not call a model.
 
 Switching between voice and manual input leaves any pending approval in the

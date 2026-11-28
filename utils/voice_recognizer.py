@@ -409,7 +409,7 @@ def run(
                 command_message = wakeword_command_message
 
                 if not command_message:
-                    active_follow_up_state.open(get_follow_up_timeout_seconds())
+                    active_follow_up_state.open(min(30.0, get_follow_up_timeout_seconds()))
                     report_waiting(current_capture_state())
                     if debug_enabled:
                         print(f"[VOICE] Wakeword {matched_wakeword!r} matched an exact token. Waiting for a request.")

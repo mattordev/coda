@@ -116,11 +116,14 @@ def shutdown_tools(*, timeout_seconds=10):
 def cancel_pending_confirmation():
     """A stop phrase cancels approval even when there is no active execution."""
     global _pending_confirmation
-    had_pending = _pending_confirmation is not None
+    pending = _pending_confirmation
     _pending_confirmation = None
     _cancel_source_offer()
     _clear_non_web_focus()
-    return had_pending
+    if pending is None:
+        return False
+    expires = pending.expires if isinstance(pending, _LocalConfirmation) else pending[2]
+    return time.monotonic() < expires
 
 
 def reload_config():
