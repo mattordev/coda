@@ -14,13 +14,13 @@ _STOP = frozenset(('a an the this that these those what which how why when where
                   'result results article excerpt observations observed').split())
 
 
-def query_terms(query):
+def query_terms(query, *, expand_limitations=True):
     query = re.sub(r'https?://\S+|\bsite:\S+', '', query, flags=re.IGNORECASE)
     expanded = re.sub(r'([a-z])([A-Z])|([A-Z])([A-Z][a-z])',
                       lambda match: ' '.join(part for part in match.groups() if part), query)
     words = re.findall(r'[a-z0-9_]{3,}', (query + ' ' + expanded).casefold())
     terms = list(dict.fromkeys(word for word in words if word not in _STOP))[:16]
-    if any(word.startswith('limitation') for word in terms):
+    if expand_limitations and any(word.startswith('limitation') for word in terms):
         terms += ['cannot', 'not', 'unsupported', 'malformed', 'invalid']
     return frozenset(terms)
 
@@ -98,7 +98,7 @@ def query_excerpt(text, query, budget):
     return '\n[... omitted text ...]\n'.join(passage for _index, passage in sorted(chosen))[:budget]
 
 
-def evidence_cards(data, question):
+def evidence_cards(data, question, *, require_topic=False):
     """Fixed IDs point to literal retrieved passages, never generated claims."""
     if not isinstance(data, dict):
         return []
@@ -113,6 +113,7 @@ def evidence_cards(data, question):
     if not query_terms(question) and isinstance(page.get('query'),str):
         question = page['query'] or question
     terms = query_terms(question)
+    topic_terms = query_terms(question, expand_limitations=False) if require_topic else terms
     for number, source in enumerate(sources[:3], 1):
         if not isinstance(source, dict) or not single_page and source.get('status') != 'fetched':
             continue
@@ -123,7 +124,7 @@ def evidence_cards(data, question):
             # it contains every query keyword. Keep actual prose observations.
             if len(passage.split()) < 4 or not re.search(r'[.!?]$|\b(?:does|can|cannot|is|are|provides|supports)\b',passage,re.I):
                 continue
-            if score or not terms:
+            if not topic_terms or score and (not require_topic or _score(passage, topic_terms)):
                 candidates.append((-score, number, index, passage))
     cards, seen = [], set()
     for _score_value, number, _index, passage in sorted(candidates):
@@ -175,7 +176,7 @@ def compare_evidence(data, question):
             parts.append(f'Source {number} was fetched, but no readable page text was extracted.')
             continue
         observation = {'kind': 'web_page', 'text': source.get('text', '')}
-        cards = evidence_cards(observation, topic)
+        cards = evidence_cards(observation, topic, require_topic=True)
         if not cards:
             if evidence_cards(observation, ''):
                 parts.append(f'Source {number} returned text, but it did not address the comparison topic.')

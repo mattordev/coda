@@ -100,7 +100,7 @@ class VoiceWebRegressionTests(unittest.TestCase):
     def test_comparison_distinguishes_off_topic_prose_from_navigation(self):
         result = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
             {'status': 'fetched', 'text': 'Home > Python > Documentation > Page Index'},
-            {'status': 'fetched', 'text': 'Saturn has many moons and a distinctive ring system.'},
+            {'status': 'fetched', 'text': 'Saturn is not a rocky planet and has a distinctive ring system.'},
         ]}
         reply = compare_evidence(result, 'Compare the first two sources.')
         self.assertIn('Source 1 returned no substantive evidence', reply)
