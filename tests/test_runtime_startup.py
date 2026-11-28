@@ -16,9 +16,9 @@ class StartupComplete(Exception):
 
 class RuntimeStartupTests(unittest.TestCase):
     def test_removed_default_wakeword_does_not_override_custom_lists(self):
-        default = list(runtime._LEGACY_DEFAULT_WAKEWORDS)
-        with patch("builtins.open", mock_open(read_data=json.dumps(default))):
-            self.assertNotIn('system', runtime.load_wakewords())
+        for defaults in (runtime._LEGACY_DEFAULT_WAKEWORDS, runtime._LEGACY_PACKAGED_WAKEWORDS):
+            with self.subTest(defaults=defaults), patch("builtins.open", mock_open(read_data=json.dumps(defaults))):
+                self.assertEqual(runtime.load_wakewords(), [word for word in defaults if word != 'system'])
         custom = ['coda', 'system']
         with patch("builtins.open", mock_open(read_data=json.dumps(custom))):
             self.assertEqual(runtime.load_wakewords(), custom)

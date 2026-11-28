@@ -37,8 +37,9 @@ import re
 from pathlib import Path
 from queue import Empty, Full, Queue
 
-_LEGACY_DEFAULT_WAKEWORDS = ("coda", "kodak", "coder", "skoda", "powder", "kodi", "system", "jeff")
-_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_DEFAULT_WAKEWORDS if word != "system")
+_LEGACY_PACKAGED_WAKEWORDS = ("coda", "kodak", "koda", "coder", "skoda", "powder", "kodi", "system", "jeff")
+_LEGACY_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_PACKAGED_WAKEWORDS if word != "koda")
+_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_PACKAGED_WAKEWORDS if word != "system")
 
 
 commands = {}  # ALL COMMANDS TO BE USED BY OPERATOR
@@ -314,8 +315,8 @@ def load_wakewords():
     except FileNotFoundError as e:
         raise e
 
-    if tuple(wakewords) == _LEGACY_DEFAULT_WAKEWORDS:
-        return list(_DEFAULT_WAKEWORDS)
+    if tuple(wakewords) in (_LEGACY_DEFAULT_WAKEWORDS, _LEGACY_PACKAGED_WAKEWORDS):
+        return [word for word in wakewords if word != "system"]
     return wakewords
 
 
