@@ -1,4 +1,4 @@
-﻿# Live workflow regression baseline
+# Live workflow regression baseline
 
 Run these checks from the repository root with the development Python
 environment active. They use controlled provider responses and local fixtures.
@@ -50,6 +50,15 @@ received its first local server event after 13.5 seconds. This is one historical
 observation. The server event does not measure total classifier duration, and
 the request also encountered multiple interpretation provider failures. Use
 repeatable local measurements before adjusting provider timing defaults.
+
+Run the isolated local classifier with the existing
+[workload benchmark](llm-workload-benchmark.md). Select the cases
+`demo_web_search`, `demo_ambiguous_followup`, and
+`demo_source_followup_without_context` with repeated `--case` flags. These
+fixtures score the classifier alone. The real runtime should resolve an active
+source follow-up before the classifier runs. The earlier matched sample in the
+benchmark report was 9/9 with a 4.131-second median under the optimized settings.
+Use its recorded catalogue and settings for historical comparisons.
 
 ## Tool phrasing
 
