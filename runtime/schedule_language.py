@@ -180,7 +180,7 @@ def propose_natural_schedule(message, fields, *, reference, draft=None, cancel_e
         path, policy, names = _policy()
         if draft is not None and (path != draft.policy or policy.fingerprint != draft.fingerprint):
             raise ScheduleLanguageError('The scheduling policy changed. Please request the schedule again.')
-        if len(message) > 1000 or _UNSUPPORTED.search(message):
+        if len(message) > 1000:
             raise ScheduleLanguageError('Only one-off schedules for a single approved action are supported here.')
         action = fields.get('action')
         if fields.get('action_words'):
@@ -189,6 +189,14 @@ def propose_natural_schedule(message, fields, *, reference, draft=None, cancel_e
             action = None
         if action is not None and action not in names:
             raise ScheduleLanguageError('That action is not approved for scheduling.')
+        wording = message
+        if action is not None:
+            # Frequency words inside an approved label describe its identity,
+            # not the requested schedule (for example, daily-backup once).
+            label = r'(?<![\w-])' + r'[-_\s]+'.join(map(re.escape, re.split(r'[-_]+', action))) + r'(?![\w-])'
+            wording = re.sub(label, 'approved action', wording, flags=re.I)
+        if _UNSUPPORTED.search(wording):
+            raise ScheduleLanguageError('Only one-off schedules for a single approved action are supported here.')
         when, timezone = fields.get('when'), fields.get('timezone')
         if when is not None and (not isinstance(when, str) or when.casefold() not in message.casefold()):
             raise ScheduleLanguageError('The proposed time did not come from your request. Please give the time again.')

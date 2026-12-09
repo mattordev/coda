@@ -120,6 +120,19 @@ class ScheduleLanguageTests(unittest.TestCase):
                 self.assertIsNone(commands._pending_confirmation)
                 self.assertEqual(self.store().list_tasks(), [])
 
+    def test_recurrence_words_in_approved_action_names_do_not_change_one_off_scope(self):
+        for name in ('daily-backup', 'nightly_backup', 'save-then-notify'):
+            with self.subTest(name=name):
+                self.policy.write_text(json.dumps({'enabled': True, 'actions': {name: self.action}}),
+                                       encoding='utf-8')
+                result = commands._on_command(f'run {name} in five minutes', {})
+                self.assertIn('Say confirm', result.response_text)
+                self.assertEqual(self.store().list_tasks(), [])
+                commands._on_command('cancel', {})
+                result = commands._on_command(f'run {name} in five minutes every weekday', {})
+                self.assertNotIn('Say confirm', result.response_text)
+                self.assertIsNone(commands._pending_confirmation)
+
     def test_policy_revocation_and_stop_clear_clarification_without_saving(self):
         commands._on_command('check python version tomorrow at 9 AM', {})
         self.action['scheduled'] = False
