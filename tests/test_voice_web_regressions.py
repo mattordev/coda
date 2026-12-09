@@ -78,7 +78,7 @@ class VoiceWebRegressionTests(unittest.TestCase):
 
     def test_grouped_comparison_uses_retained_topic_and_preserves_source_scope(self):
         text = [
-            'Python packaging uses incremental HTML parsing for repository metadata.',
+            'Python HTMLParser does not validate matching start and end tags.',
             'HTMLParser can struggle to handle complex or malformed HTML documents.',
         ]
         for scopes in ((False, False), (True, False), (True, True)):
@@ -96,6 +96,72 @@ class VoiceWebRegressionTests(unittest.TestCase):
                 for passage in text:
                     self.assertIn(passage, reply)
                 self.assertEqual(reply.count('(partial text)'), sum(scopes))
+
+    def test_live_comparison_rejects_related_subject_and_prefers_limitations(self):
+        introduction = ("In this article, I'll show you how to create a simple Python class "
+                        'to extract plain text from HTML using HTMLParser, a built-in Python module.')
+        unrelated = ('Put together, these limitations mean that the HTML representation is '
+                     '(1) often difficult to extend in a robust way, (2) de facto frozen with '
+                     'respect to how many consumers interact with Python packaging, even when '
+                     'standards processes work to modernize it.')
+        limitation = 'HTMLParser may struggle with very complex or poorly formatted HTML documents.'
+        data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'source_number': 1, 'partial': True,
+             'text': unrelated + '\nThe Python standard library includes html.parser for incremental HTML parsing.'},
+            {'status': 'fetched', 'source_number': 2,
+             'text': introduction + "\nLightweight: No need for external libraries; it's built on Python's native HTMLParser.\n" + limitation},
+        ]}
+        reply = interpret_result(ToolResult(True, {'structuredContent': data}),
+                                 'Compare the first two sources.').text
+        self.assertIn("couldn't obtain enough readable sources for a full comparison", reply)
+        self.assertIn('Source 1 returned text, but it did not address the comparison topic', reply)
+        self.assertIn('Source 2: ' + limitation, reply)
+        self.assertNotIn(unrelated, reply)
+        self.assertNotIn(introduction, reply)
+
+    def test_limitations_comparison_abstains_when_only_introductions_are_available(self):
+        result = {'kind': 'web_sources', 'query': 'HTMLParser limitations', 'sources': [
+            {'status': 'fetched', 'text': 'HTMLParser is a built-in Python module for parsing HTML.'},
+            {'status': 'fetched', 'text': 'HTMLParser provides callbacks to process HTML tags.'},
+        ]}
+        reply = compare_evidence(result, 'Compare the first two sources.')
+        self.assertIn("couldn't obtain enough", reply)
+        self.assertNotIn('built-in Python module', reply)
+        self.assertNotIn('provides callbacks', reply)
+
+    def test_comparison_accepts_split_identifiers_and_other_limitation_subjects(self):
+        for query, facts in [
+            ('Python HTML parser limitations', ('HTMLParser cannot validate matching end tags.',
+                                               'The HTML parser lacks CSS selectors.')),
+            ('SQLite limitations', ('SQLite does not support concurrent writers.',
+                                    'SQLite cannot accept multiple simultaneous write transactions.')),
+        ]:
+            with self.subTest(query=query):
+                data = {'kind': 'web_sources', 'query': query, 'sources': [
+                    {'status': 'fetched', 'text': fact, 'source_number': number, 'partial': number == 4}
+                    for number, fact in zip((4, 7), facts)
+                ]}
+                reply = compare_evidence(data, 'Compare the first two sources.')
+                self.assertIn('Source 4 (partial text): ' + facts[0], reply)
+                self.assertIn('Source 7: ' + facts[1], reply)
+                self.assertNotIn("couldn't obtain enough", reply)
+
+    def test_general_topic_comparison_does_not_require_limitation_language(self):
+        fact = 'HTMLParser provides callbacks to process HTML tags.'
+        data = {'kind': 'web_sources', 'query': 'HTMLParser', 'sources': [
+            {'status': 'fetched', 'text': fact},
+        ]}
+        self.assertIn('Source 1: ' + fact, compare_evidence(data, 'Compare the first two sources.'))
+
+    def test_many_introductions_cannot_hide_late_limitation_evidence(self):
+        introduction = 'Python HTMLParser is a Python module for parsing HTML.'
+        limitation = 'HTMLParser cannot validate matching end tags.'
+        data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'text': (introduction + '\n') * 100 + limitation},
+        ]}
+        reply = compare_evidence(data, 'Compare the first two sources.')
+        self.assertIn('Source 1: ' + limitation, reply)
+        self.assertNotIn(introduction, reply)
 
     def test_comparison_distinguishes_off_topic_prose_from_navigation(self):
         result = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [

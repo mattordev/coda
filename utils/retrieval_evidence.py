@@ -13,11 +13,34 @@ _STOP = frozenset(('a an the this that these those what which how why when where
                   'and or of in on to it its me tell only webpage webpages page pages text contents '
                   'result results article excerpt observations observed').split())
 
+_LIMITATION_REQUEST = re.compile(r'\b(?:limitations?|drawbacks?|shortcomings?|restrictions?)\b', re.I)
+_LIMITATION_EVIDENCE = re.compile(
+    r"\b(?:cannot|can't|unsupported|unable|lack\w*|struggl\w*|fail\w*|"
+    r"limitations?|drawbacks?|shortcomings?|restrictions?)\b|"
+    r"\b(?:does|do|can|will|is|are|has|have)(?:\s+not|n['’]t)\b", re.I,
+)
+
+
+def _expand_identifiers(text):
+    return re.sub(r'([a-z])([A-Z])|([A-Z])([A-Z][a-z])',
+                  lambda match: ' '.join(part for part in match.groups() if part), text)
+
+
+def _subject_patterns(question):
+    # Preserve adjacent subject words: "HTML parser" also matches HTMLParser,
+    # whereas disconnected mentions of "HTML" and "Python" are insufficient.
+    words = list(dict.fromkeys(
+        word for word in re.findall(r'[a-z0-9_]{3,}', _expand_identifiers(question).casefold())
+        if word not in _STOP and not _LIMITATION_REQUEST.fullmatch(word)
+    ))[:16]
+    phrases = zip(words, words[1:]) if len(words) > 1 else ((word,) for word in words)
+    return tuple(re.compile(r'\b' + r'[\W_]*'.join(map(re.escape, phrase)) + r'\b', re.I)
+                 for phrase in phrases)
+
 
 def query_terms(query, *, expand_limitations=True):
     query = re.sub(r'https?://\S+|\bsite:\S+', '', query, flags=re.IGNORECASE)
-    expanded = re.sub(r'([a-z])([A-Z])|([A-Z])([A-Z][a-z])',
-                      lambda match: ' '.join(part for part in match.groups() if part), query)
+    expanded = _expand_identifiers(query)
     words = re.findall(r'[a-z0-9_]{3,}', (query + ' ' + expanded).casefold())
     terms = list(dict.fromkeys(word for word in words if word not in _STOP))[:16]
     if expand_limitations and any(word.startswith('limitation') for word in terms):
@@ -54,7 +77,7 @@ def ranked_source_urls(sources, query):
     return [url for _score_value, _index, url in sorted(ranked)]
 
 
-def _passages(text, query, *, width=400):
+def _passages(text, query, *, width=400, accept=None):
     terms = query_terms(query)
     pieces = []
     for index, match in enumerate(re.finditer(r'.+?(?:\n+|(?<=[.!?])\s+|$)', text, re.DOTALL)):
@@ -71,6 +94,10 @@ def _passages(text, query, *, width=400):
             paragraph = paragraph[start:start + width]
             if len(paragraph) == width and ' ' in paragraph:
                 paragraph = paragraph.rsplit(' ', 1)[0]
+        # Filter before the bounded heap: many high-overlap introductions must
+        # not evict the only passage that answers the requested question.
+        if accept is not None and not accept(paragraph):
+            continue
         heapq.heappush(pieces, (_score(paragraph, terms), -index, paragraph))
         if len(pieces) > 64:
             heapq.heappop(pieces)
@@ -114,12 +141,23 @@ def evidence_cards(data, question, *, require_topic=False):
         question = page['query'] or question
     terms = query_terms(question)
     topic_terms = query_terms(question, expand_limitations=False) if require_topic else terms
+    limitations = require_topic and bool(_LIMITATION_REQUEST.search(question))
+    subject_patterns = _subject_patterns(question) if limitations else ()
+
+    def answers_limitations(passage):
+        # Limitations are the requested evidence, not the subject. A generic
+        # limitation or a subject-only introduction cannot answer both.
+        return (bool(_LIMITATION_EVIDENCE.search(passage))
+                and (not subject_patterns or any(pattern.search(_expand_identifiers(passage))
+                                                 for pattern in subject_patterns)))
+
     for number, source in enumerate(sources[:3], 1):
         if not isinstance(source, dict) or not single_page and source.get('status') != 'fetched':
             continue
         if not isinstance(source.get('text'), str):
             continue
-        for score, index, passage in _passages(source['text'], question):
+        for score, index, passage in _passages(
+                source['text'], question, accept=answers_limitations if limitations else None):
             # A title/navigation breadcrumb is not an explanation, even when
             # it contains every query keyword. Keep actual prose observations.
             if len(passage.split()) < 4 or not re.search(r'[.!?]$|\b(?:does|can|cannot|is|are|provides|supports)\b',passage,re.I):

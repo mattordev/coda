@@ -16,6 +16,7 @@ environment active. They use controlled provider responses and local fixtures.
 | Search for Python HTMLParser, say “stop”, then say “compare the first two sources” | Existing source numbers remain usable within their retention window. The comparison reads only results 1 and 2 and reports whether each supplied evidence. |
 | Say “compare the first two sources” in a fresh session | Ask for a search or explicit source selection. No provider-generated action payload should appear in output. |
 | Compare sources when the reader returns unsupported content or a navigation-only page | Distinguish a reader error from a successful read without substantive evidence. |
+| Compare sources for HTMLParser limitations when one page discusses package-index HTML and the other contains introductions, advantages and limitations | Reject the package-index passage and select the parser limitation. If only one source supplies relevant evidence, report that a full comparison is unavailable. |
 | Say “was that it?” after a tool reply | Handle the follow-up in context. A classifier prediction of `connected` is rejected without connectivity language. |
 | Say “confirm” with no pending action | Report that no action is awaiting approval. |
 | Request an approved test action in the background, confirm, then ask “did the last background action finish?” | Report the most recently submitted owned job. The same record supplies status by job number or full ID. |
