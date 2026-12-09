@@ -21,7 +21,7 @@ class ScheduleLanguageTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.policy = root / 'policy.json'
-        self.action = {'executable': sys.executable, 'cwd': str(root),
+        self.action = {'executable': str(Path(sys.executable).resolve()), 'cwd': str(root),
                        'argv': ['--version'], 'scheduled': True}
         self.write_policy()
         self.enterContext(patch.dict(os.environ, {'CODA_SYSTEM_POLICY': str(self.policy),

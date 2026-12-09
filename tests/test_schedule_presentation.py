@@ -16,7 +16,7 @@ class SchedulePresentationTests(unittest.TestCase):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.policy = root / 'policy.json'
         self.policy.write_text(json.dumps({'enabled': True, 'actions': {
-            'python-version': {'executable': sys.executable, 'cwd': str(root),
+            'python-version': {'executable': str(Path(sys.executable).resolve()), 'cwd': str(root),
                                'argv': ['--version'], 'scheduled': True},
         }}), encoding='utf-8')
         self.enterContext(patch.dict(os.environ, {'CODA_SYSTEM_POLICY': str(self.policy)}))
