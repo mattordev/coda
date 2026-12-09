@@ -37,7 +37,7 @@ _CLASSIFIER_SYSTEM_PROMPT = (
     "Return exactly one JSON object with no markdown or explanation. "
     'Use this schema: {"intent": string or null, "confidence": number, "arguments": object or null}. '
     "For intents with input_schema, extract argument values explicitly supplied by the user. "
-    "Do not invent missing required values. Return null arguments for native commands."
+    "Do not invent missing required values. Return null arguments for intents without input_schema."
 )
 
 _LOCAL_CLASSIFIER_STRATEGY_NAME = "local_classifier"
