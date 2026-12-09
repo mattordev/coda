@@ -142,6 +142,35 @@ class ScheduleLanguageTests(unittest.TestCase):
         self.assertIn('could not be saved', result.response_text)
         self.assertEqual(self.store().list_tasks(), [])
 
+    def test_colliding_spoken_action_names_clarify_and_exact_id_disambiguates(self):
+        self.policy.write_text(json.dumps({'enabled': True, 'actions': {
+            'python-version': self.action, 'python_version': self.action,
+        }}), encoding='utf-8')
+        with patch.object(commands, '_dispatch_intent') as classify:
+            result = commands._on_command('run python version in five minutes', {})
+        self.assertIn('Which approved action', result.response_text)
+        classify.assert_not_called()
+        self.assertIsNone(commands._pending_confirmation)
+        self.assertEqual(self.store().list_tasks(), [])
+        result = commands._on_command('python-version', {})
+        self.assertIn('Say confirm', result.response_text)
+        commands._on_command('confirm', {})
+        self.assertEqual(self.store().list_tasks()[0]['action'], 'python-version')
+
+    def test_model_selection_cannot_override_a_spoken_name_collision(self):
+        self.policy.write_text(json.dumps({'enabled': True, 'actions': {
+            'python-version': self.action, 'python_version': self.action,
+        }}), encoding='utf-8')
+        commands._intent_registry = commands._command_registry({})
+        self.classify({'action': 'python-version', 'when': 'in five minutes'})
+        for message in ('Could you arrange a python version check in five minutes?',
+                        'Could you arrange python_version in five minutes?'):
+            with self.subTest(message=message):
+                result = commands._on_command(message, {})
+                self.assertIn('Which approved action', result.response_text)
+                self.assertIsNone(commands._pending_confirmation)
+                self.assertEqual(self.store().list_tasks(), [])
+
     def test_cancelled_request_never_leaves_approval_or_clarification(self):
         stop = Event()
         stop.set()

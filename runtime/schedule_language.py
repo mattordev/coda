@@ -67,9 +67,31 @@ def scheduling_intent():
 
 
 def _action_name(text, names):
+    if text.casefold() in names:
+        return text.casefold()
     compact = re.sub(r'[-_\s]', '', text.casefold())
     matches = [name for name in names if re.sub(r'[-_]', '', name) == compact]
     return matches[0] if len(matches) == 1 else None
+
+
+def _ambiguous_reference(message, names, chosen=None):
+    """A classifier must not break a collision in an operator's spoken names."""
+    groups = {}
+    for name in names:
+        groups.setdefault(re.sub(r'[-_]', '', name), []).append(name)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        explicit = [name for name in group if re.search(
+            r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', message, re.I)]
+        if len(explicit) > 1 or explicit and chosen is not None and chosen not in explicit:
+            return True
+        if explicit:
+            continue  # An exact configured ID is an explicit disambiguation.
+        words = re.split(r'[-_]+', group[0])
+        if re.search(r'\b' + r'\s+'.join(map(re.escape, words)) + r'\b', message, re.I):
+            return True
+    return False
 
 
 def deterministic_fields(message):
@@ -91,6 +113,8 @@ def deterministic_fields(message):
     except (OSError, ValueError):
         return fields  # Let the host explain disabled/missing permissions.
     if _action_name(fields['action_words'], names) is not None:
+        return fields
+    if _ambiguous_reference(fields['action_words'], names):
         return fields
     return None  # Descriptive action wording belongs to the existing classifier.
 
@@ -161,6 +185,8 @@ def propose_natural_schedule(message, fields, *, reference, draft=None, cancel_e
         action = fields.get('action')
         if fields.get('action_words'):
             action = _action_name(fields['action_words'], names)
+        if _ambiguous_reference(message, names, action):
+            action = None
         if action is not None and action not in names:
             raise ScheduleLanguageError('That action is not approved for scheduling.')
         when, timezone = fields.get('when'), fields.get('timezone')
