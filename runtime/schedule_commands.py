@@ -10,6 +10,7 @@ import sqlite3
 from runtime.schedule_approval import propose_schedule, save_confirmed_schedule
 from runtime.schedule_store import ScheduleStore
 from runtime.schedule_time import ScheduleTimeError
+from runtime.schedule_presentation import ScheduleReply, action_words, rows_speech, spoken_due
 
 
 def configured_policy_path():
@@ -29,9 +30,25 @@ def _save(store, policy, proposal, stop):
         if configured_policy_path() != policy:
             return "The scheduler policy location changed. Request the schedule again."
         task = save_confirmed_schedule(store, policy, proposal)
-        return f"Schedule saved. Task ID: {task}."
+        return ScheduleReply(f"Schedule saved. Task ID: {task}.",
+                             f'Schedule saved for {action_words(proposal.action)} on '
+                             f'{spoken_due(proposal.due, proposal.timezone)}.')
     except (OSError, ValueError, sqlite3.Error):
         return "The schedule could not be saved. Check its time, approval, and current policy."
+
+
+def schedule_proposal(policy, fields, *, verb='create'):
+    """Share the authoritative proposal/confirmation path with natural input."""
+    store = ScheduleStore(policy.with_suffix('.schedules.sqlite'))
+    proposal = propose_schedule(store, policy, **fields)
+    due = datetime.fromtimestamp(proposal.due, UTC).isoformat()
+    interval = 'once' if proposal.interval is None else f'every {proposal.interval} seconds'
+    target = f' for task {proposal.task_id}' if proposal.task_id else ''
+    text = (f'Confirm {verb}{target}: run {proposal.action} {interval}, starting at {due}? '
+            'Say confirm or cancel.')
+    speech = (f'Run {action_words(proposal.action)} {interval}, starting on '
+              f'{spoken_due(proposal.due, proposal.timezone)}? Say confirm or cancel.')
+    return ScheduleReply(text, speech), partial(_save, store, policy, proposal)
 
 
 def schedule_command(message):
@@ -53,7 +70,8 @@ def schedule_command(message):
         if verb in {"list", "history", "pending"}:
             view = "tasks" if verb == "list" else verb
             rows = store.inspect(store.path, view)
-            return json.dumps(rows, indent=2) if rows else "No schedule records.", None
+            return ScheduleReply(json.dumps(rows, indent=2) if rows else "No schedule records.",
+                                 rows_speech(rows, store.list_tasks(), verb)), None
         if verb in {"pause", "resume", "cancel"}:
             changed = getattr(store, verb)(payload.strip())
             return ("Schedule updated." if changed else "No matching schedule could be updated."), None
@@ -66,12 +84,7 @@ def schedule_command(message):
             raise ValueError("Invalid schedule fields.")
         if (verb == "edit") != (fields.get("task_id") is not None):
             raise ValueError("Schedule edits require a task ID.")
-        proposal = propose_schedule(store, policy, **fields)
-        due = datetime.fromtimestamp(proposal.due, UTC).isoformat()
-        interval = "once" if proposal.interval is None else f"every {proposal.interval} seconds"
-        target = f" for task {proposal.task_id}" if proposal.task_id else ""
-        return (f"Confirm {verb}{target}: run {proposal.action} {interval}, starting at {due}? "
-                "Say confirm or cancel."), partial(_save, store, policy, proposal)
+        return schedule_proposal(policy, fields, verb=verb)
     except ScheduleTimeError as exc:
         return str(exc), None
     except (OSError, OverflowError, TypeError, ValueError, sqlite3.Error):

@@ -31,6 +31,7 @@ from ai.tools.result_summary import _presentation_style, _question_text
 from utils.web_requests import normalize_spoken, browser_request
 from ai.tools.captures import retain_capture
 from runtime.schedule_commands import schedule_command
+from runtime.schedule_presentation import ScheduleReply
 from runtime.action_commands import BackgroundSubmission, action_command
 
 
@@ -43,7 +44,7 @@ _pending_source_read = None
 
 @dataclass(frozen=True)
 class _LocalConfirmation:
-    callback: Callable[[Event | None], str | BackgroundSubmission]
+    callback: Callable[[Event | None], str | BackgroundSubmission | ScheduleReply]
     expires: float
 
 
@@ -74,6 +75,13 @@ class CommandResult:
 
     def __bool__(self):
         return self.handled
+
+
+def _local_result(response, *, open_follow_up=False):
+    if isinstance(response, ScheduleReply):
+        return CommandResult(True, response_text=response.text, speech_text=response.speech_text,
+                             open_follow_up=open_follow_up)
+    return CommandResult(True, response_text=response, open_follow_up=open_follow_up)
 
 
 def run(message, commands, debug=False, cancel_event: Event | None = None):
@@ -496,7 +504,7 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
                 if isinstance(result, BackgroundSubmission):
                     speech = f"Background action queued as job {result.number}."
                     return CommandResult(True, response_text=f"{speech} Job ID: {result.job_id}.", speech_text=speech)
-                return CommandResult(handled=True, response_text=result)
+                return _local_result(result)
 
     if pending is None and normalized_message.casefold().rstrip(".!?") in ("confirm", "approve"):
         return CommandResult(handled=True, response_text="There is no action waiting for confirmation.")
@@ -506,7 +514,7 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
         response, confirm = local_reply
         if confirm is not None:
             _pending_confirmation = _LocalConfirmation(confirm, time.monotonic() + 60)
-        return CommandResult(handled=True, response_text=response, open_follow_up=confirm is not None)
+        return _local_result(response, open_follow_up=confirm is not None)
 
     answer = normalized_message.casefold().rstrip('.!?')
     answer = ' '.join(answer.replace(',', ' ').split())

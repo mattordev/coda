@@ -15,6 +15,7 @@ from ai.request_context import current_request, request_context
 from runtime import model_warmup
 from runtime.schedule_worker import SchedulerService
 from runtime.schedule_commands import configured_policy_path
+from runtime.schedule_presentation import completion_speech
 from runtime.action_commands import background_actions
 
 import os
@@ -603,7 +604,7 @@ def _event_loop(stop_event):
             ):
                 runtime_queues.speech.put(SpeechTask(
                     request_id=f"schedule-{notice['id']}-{notice['due']}",
-                    text=f"A scheduled task {state}. You can ask for schedule history.",
+                    text=completion_speech(notice, os.environ.get('CODA_SYSTEM_POLICY')),
                     cancel_event=threading.Event(),
                 ))
                 next_schedule_announcement = now + 30
