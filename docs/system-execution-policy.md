@@ -136,7 +136,7 @@ Relative delays support seconds, minutes, hours and days, bounded to 366 days.
 Numbers may be digits or words one through twelve. Absolute requests support
 ISO dates, today/tomorrow with an AM/PM or 24-hour clock, and a named timezone.
 `CODA_SCHEDULE_TIMEZONE` optionally supplies the timezone for natural-language
-requests. When it is unset, relative delays use UTC in the preview; absolute
+requests. When it is unset, relative delays use UTC in the exact console preview; absolute
 requests ask for a timezone instead of guessing. Ambiguous/nonexistent local
 times still use the existing daylight-saving validation.
 
@@ -155,8 +155,15 @@ exact JSON commands remain available unchanged.
 ### Spoken feedback and exact inspection
 
 Schedule previews and save acknowledgements speak the action and a readable
-date/time. List/history/pending speech gives an overview with at most three
-records; full task IDs, epoch timestamps and JSON remain visible on screen.
+date/time in `CODA_SCHEDULE_TIMEZONE`, or the system-local timezone when unset.
+It omits timezone labels in speech; the exact stored timezone remains in visible
+details. Times are converted to that default speech timezone, including daylight
+saving, rather than merely hiding a label on a foreign time.
+List/history/pending use readable console records with action,
+outcome, dated local time and task ID. Add `--json` (for example,
+`schedule history --json`) for exact fields and epoch timestamps, including an
+empty JSON array when no records exist. Speech gives an overview with at most
+three records in either mode; it does not recite raw JSON.
 Idle completion speech names the action when its metadata is available, with
 a generic completion notice if inspection is unavailable. It never speaks the
 opaque task ID by default. Exact task IDs are still required for the existing
