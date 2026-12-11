@@ -157,6 +157,10 @@ def plan_sources(message, previous, manager):
             seed = None
         return SourcePlan('read', urls=tuple(urls), seed=seed)
     normalized = selection.casefold().rstrip('.!?')
+    first_group = re.fullmatch(r'(?:the )?first (two|three) (?:sources|results|websites|pages)', normalized)
+    if first_group:
+        normalized = '1 and 2' if first_group[1] == 'two' else '1 and 2 and 3'
+        normalized += ' sources'
     tokens = re.findall(r'\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|[0-9]+)\b', normalized)
     leftover = re.sub(r'\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|[0-9]+|the|and|with|versus|vs|sources?|results?|websites?|pages?)\b|[\s,;:]', '', normalized)
     named = re.fullmatch(r'(?:the )?(?:source|result|page)(?: (?:named|titled))? ["\u201c](.{1,300})["\u201d]', selection.rstrip('.!?'), re.IGNORECASE)
@@ -282,10 +286,12 @@ def run_sources(plan, catalog, message, *, cancel_event=None):
                 and payload.get('kind') == 'web_page' and payload.get('observation') == 'fetched_text'
                 and isinstance(payload.get('text'), str) and _source_url(payload.get('url'))):
             page = {key: deepcopy(payload[key]) for key in (
-                'url', 'title', 'text', 'partial', 'partial_reasons', 'observed_at', 'observation', 'extraction_method') if key in payload}
+                'url', 'title', 'text', 'partial', 'partial_reasons', 'observed_at', 'observation',
+                'extraction_method', 'extraction_status') if key in payload}
             if len(page['text']) > chars:
                 page['text'] = page['text'][:chars]
                 page['partial'] = True
+                page['extraction_status'] = 'partial'
                 page['partial_reasons'] = ['workflow_character_limit']
             page.update(requested_url=url, status='fetched')
             observations.append(page)

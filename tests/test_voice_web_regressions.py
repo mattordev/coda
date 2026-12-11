@@ -21,6 +21,20 @@ from utils.web_requests import browser_request, normalize_spoken, public_url
 
 
 class VoiceWebRegressionTests(unittest.TestCase):
+    def test_compare_first_two_resolves_current_sources_or_requests_new_search(self):
+        manager = Mock()
+        seed = {'sources': [
+            {'url': 'https://example.org/one'},
+            {'url': 'https://example.org/two'},
+            {'url': 'https://example.org/three'},
+        ]}
+        with patch('ai.mcp.web_sources.source_seed', return_value=seed):
+            plan = plan_sources('Compare the first two sources.', None, manager)
+        self.assertEqual(plan.kind, 'read')
+        self.assertEqual(plan.urls, ('https://example.org/one', 'https://example.org/two'))
+        self.assertEqual(plan_sources('Compare the first two sources.', None, manager).kind, 'clarify')
+        self.assertIsNone(plan_sources('Compare the first two chapters.', None, manager))
+
     def test_browser_voice_dispatch_bypasses_classifier_and_honours_instance(self):
         import utils.on_command as commands
         catalog=Mock()
@@ -62,16 +76,116 @@ class VoiceWebRegressionTests(unittest.TestCase):
         self.assertIn('does not check',cards[0]['text'])
         self.assertEqual(evidence_cards({'kind':'web_page','text':'PEP 833 — Freezing the HTML simple repository API'},'summarise it'),[])
 
+    def test_grouped_comparison_uses_retained_topic_and_preserves_source_scope(self):
+        text = [
+            'Python HTMLParser does not validate matching start and end tags.',
+            'HTMLParser can struggle to handle complex or malformed HTML documents.',
+        ]
+        for scopes in ((False, False), (True, False), (True, True)):
+            with self.subTest(scopes=scopes):
+                sources = [
+                    {'text': passage, 'status': 'fetched', 'partial': partial,
+                     'extraction_status': 'partial' if partial else 'complete',
+                     'partial_reasons': ['character_limit', 'query_excerpt'] if partial else []}
+                    for passage, partial in zip(text, scopes)
+                ]
+                data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations',
+                        'partial': True, 'sources': sources}
+                reply = interpret_result(ToolResult(True, {'structuredContent': data}),
+                                         'Compare the first two sources.').text
+                for passage in text:
+                    self.assertIn(passage, reply)
+                self.assertEqual(reply.count('(partial text)'), sum(scopes))
+
+    def test_live_comparison_rejects_related_subject_and_prefers_limitations(self):
+        introduction = ("In this article, I'll show you how to create a simple Python class "
+                        'to extract plain text from HTML using HTMLParser, a built-in Python module.')
+        unrelated = ('Put together, these limitations mean that the HTML representation is '
+                     '(1) often difficult to extend in a robust way, (2) de facto frozen with '
+                     'respect to how many consumers interact with Python packaging, even when '
+                     'standards processes work to modernize it.')
+        limitation = 'HTMLParser may struggle with very complex or poorly formatted HTML documents.'
+        data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'source_number': 1, 'partial': True,
+             'text': unrelated + '\nThe Python standard library includes html.parser for incremental HTML parsing.'},
+            {'status': 'fetched', 'source_number': 2,
+             'text': introduction + "\nLightweight: No need for external libraries; it's built on Python's native HTMLParser.\n" + limitation},
+        ]}
+        reply = interpret_result(ToolResult(True, {'structuredContent': data}),
+                                 'Compare the first two sources.').text
+        self.assertIn("couldn't obtain enough readable sources for a full comparison", reply)
+        self.assertIn('Source 1 returned text, but it did not address the comparison topic', reply)
+        self.assertIn('Source 2: ' + limitation, reply)
+        self.assertNotIn(unrelated, reply)
+        self.assertNotIn(introduction, reply)
+
+    def test_limitations_comparison_abstains_when_only_introductions_are_available(self):
+        result = {'kind': 'web_sources', 'query': 'HTMLParser limitations', 'sources': [
+            {'status': 'fetched', 'text': 'HTMLParser is a built-in Python module for parsing HTML.'},
+            {'status': 'fetched', 'text': 'HTMLParser provides callbacks to process HTML tags.'},
+        ]}
+        reply = compare_evidence(result, 'Compare the first two sources.')
+        self.assertIn("couldn't obtain enough", reply)
+        self.assertNotIn('built-in Python module', reply)
+        self.assertNotIn('provides callbacks', reply)
+
+    def test_comparison_accepts_split_identifiers_and_other_limitation_subjects(self):
+        for query, facts in [
+            ('Python HTML parser limitations', ('HTMLParser cannot validate matching end tags.',
+                                               'The HTML parser lacks CSS selectors.')),
+            ('SQLite limitations', ('SQLite does not support concurrent writers.',
+                                    'SQLite cannot accept multiple simultaneous write transactions.')),
+        ]:
+            with self.subTest(query=query):
+                data = {'kind': 'web_sources', 'query': query, 'sources': [
+                    {'status': 'fetched', 'text': fact, 'source_number': number, 'partial': number == 4}
+                    for number, fact in zip((4, 7), facts)
+                ]}
+                reply = compare_evidence(data, 'Compare the first two sources.')
+                self.assertIn('Source 4 (partial text): ' + facts[0], reply)
+                self.assertIn('Source 7: ' + facts[1], reply)
+                self.assertNotIn("couldn't obtain enough", reply)
+
+    def test_general_topic_comparison_does_not_require_limitation_language(self):
+        fact = 'HTMLParser provides callbacks to process HTML tags.'
+        data = {'kind': 'web_sources', 'query': 'HTMLParser', 'sources': [
+            {'status': 'fetched', 'text': fact},
+        ]}
+        self.assertIn('Source 1: ' + fact, compare_evidence(data, 'Compare the first two sources.'))
+
+    def test_many_introductions_cannot_hide_late_limitation_evidence(self):
+        introduction = 'Python HTMLParser is a Python module for parsing HTML.'
+        limitation = 'HTMLParser cannot validate matching end tags.'
+        data = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'text': (introduction + '\n') * 100 + limitation},
+        ]}
+        reply = compare_evidence(data, 'Compare the first two sources.')
+        self.assertIn('Source 1: ' + limitation, reply)
+        self.assertNotIn(introduction, reply)
+
+    def test_comparison_distinguishes_off_topic_prose_from_navigation(self):
+        result = {'kind': 'web_sources', 'query': 'Python HTML parser limitations', 'sources': [
+            {'status': 'fetched', 'text': 'Home > Python > Documentation > Page Index'},
+            {'status': 'fetched', 'text': 'Saturn is not a rocky planet and has a distinctive ring system.'},
+        ]}
+        reply = compare_evidence(result, 'Compare the first two sources.')
+        self.assertIn('Source 1 returned no substantive evidence', reply)
+        self.assertIn('Source 2 returned text, but it did not address', reply)
+        self.assertNotIn('Saturn', reply)
+
     def test_comparison_labels_failed_empty_and_available_sources(self):
-        result={'kind':'web_sources','sources':[{'status':'failed'},
+        result={'kind':'web_sources','sources':[{'status':'failed', 'error':{'code':'unsupported_content'}},
             {'status':'fetched','text':''},{'status':'fetched','text':'Threads are particularly useful when tasks are I/O bound.'}]}
         answer=compare_evidence(result,'compare the first and second sources')
         self.assertIn('Source 1 could not be read',answer)
+        self.assertIn('response format is not supported', answer)
         self.assertIn('Source 2 returned no substantive evidence',answer)
         self.assertIn('Source 3: Threads',answer)
         self.assertIn("couldn't obtain enough",answer)
         self.assertIn('no source observations',compare_evidence({'kind':'web_sources','sources':None},'compare sources'))
         self.assertIn('invalid observation',compare_evidence({'kind':'web_sources','sources':['invalid']},'compare sources'))
+        empty = {'kind': 'web_sources', 'sources': [{'status': 'fetched', 'extraction_status': 'empty'}]}
+        self.assertIn('no readable page text was extracted', compare_evidence(empty, 'compare sources'))
         self.assertIn('Source 7',compare_evidence({'kind':'web_sources','sources':[{'source_number':7,'status':'failed'}]},'compare sources'))
 
     def test_connected_false_positive_is_rejected_even_at_high_confidence(self):

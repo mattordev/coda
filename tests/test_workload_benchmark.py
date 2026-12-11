@@ -18,13 +18,16 @@ class WorkloadBenchmarkTests(unittest.TestCase):
         catalogue = registry()
         names = {item.name for item in catalogue.all()}
         self.assertEqual(names, set(NATIVE_NAMES) | {'mcp.filesystem.read_file', 'mcp.notes.write'})
+        demo_catalogue = registry(demo=True)
+        self.assertIn('mcp.websearch.search_web', {item.name for item in demo_catalogue.all()})
         selected = {item['expected'] for item in classification_cases()}
         self.assertTrue(set(NATIVE_NAMES).issubset(selected))
         for case in classification_cases():
             with self.subTest(case=case['name']):
                 response = json.dumps({'intent': case['expected'], 'confidence': 1 if case['expected'] else 0,
                                        'arguments': case['arguments']})
-                self.assertTrue(classification_correct(response, case, catalogue))
+                active_catalogue = demo_catalogue if case['name'].startswith('demo_') else catalogue
+                self.assertTrue(classification_correct(response, case, active_catalogue))
 
     def test_long_dictation_uses_larger_bounded_budget_with_full_catalogue(self):
         case = next(item for item in classification_cases() if item['name'] == 'long_arguments')

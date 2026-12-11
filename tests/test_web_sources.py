@@ -450,7 +450,7 @@ class SourceConversationTests(unittest.TestCase):
                     'type': 'object', 'properties': properties, 'required': ['query' if name == 'search_web' else 'url'],
                     'additionalProperties': False}}]})
             self.calls.append((name, deepcopy(options['arguments'])))
-            return replace(search_result(), host_context=None) if name == 'search_web' else page_result(options['arguments']['url'])
+            return replace(search_result(), host_context=None) if name == 'search_web' else page_result(options['arguments']['url'], text='The parser is useful for incremental reading.')
         transport = Mock()
         transport.request.side_effect = request
         self.manager = LocalMCPManager([search, reader], transport=transport)
@@ -503,6 +503,14 @@ class SourceConversationTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         runtime.run('summarise the first source', {})
         self.assertEqual(self.calls[-1][1]['url'], 'https://example.com/1')
+        with patch.object(runtime, 'route_request') as conversational:
+            compared = runtime.run('Compare the first two sources.', {})
+        conversational.assert_not_called()
+        self.assertIn('Source 1: The parser is useful', compared.response_text)
+        self.assertIn('Source 2: The parser is useful', compared.response_text)
+        self.assertTrue(compared.tool_result.success)
+        self.assertEqual([item[1]['url'] for item in self.calls[-2:]],
+                         ['https://example.com/1', 'https://example.com/2'])
 
     def test_cancelled_request_does_not_discard_previous_completed_sources(self):
         runtime.run('mcp.search.search_web {"query":"parser"}', {})

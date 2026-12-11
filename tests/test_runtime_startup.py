@@ -2,8 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from threading import Event
+import json
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import coda_runtime as runtime
 from runtime.model_warmup import ModelWarmup
@@ -14,6 +15,14 @@ class StartupComplete(Exception):
 
 
 class RuntimeStartupTests(unittest.TestCase):
+    def test_removed_default_wakeword_does_not_override_custom_lists(self):
+        for defaults in (runtime._LEGACY_DEFAULT_WAKEWORDS, runtime._LEGACY_PACKAGED_WAKEWORDS):
+            with self.subTest(defaults=defaults), patch("builtins.open", mock_open(read_data=json.dumps(defaults))):
+                self.assertEqual(runtime.load_wakewords(), [word for word in defaults if word != 'system'])
+        custom = ['coda', 'system']
+        with patch("builtins.open", mock_open(read_data=json.dumps(custom))):
+            self.assertEqual(runtime.load_wakewords(), custom)
+
     def test_loading_banner_uses_details_only_when_debug_is_enabled(self):
         for debug in (False, True):
             with self.subTest(debug=debug), \

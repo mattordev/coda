@@ -200,6 +200,7 @@ def main():
     parser.add_argument('--case', action='append', dest='selected_cases', help='Run only named public fixtures.')
     args = parser.parse_args()
     catalogue = registry()
+    demo_catalogue = registry(demo=True)
     cases = [dict(case, purpose='classification') for case in classification_cases()]
     cases += [dict(case, purpose='interpretation') for case in summary_cases()]
     if args.selected_cases:
@@ -219,7 +220,8 @@ def main():
     for index, case in enumerate(cases):
         modes = (['baseline', 'optimized'] if index % 2 == 0 else ['optimized', 'baseline']) if case['compare'] else ['optimized']
         for mode in modes:
-            row = run_case(case, mode, catalogue, args.base_url, args.model, args.timeout)
+            active_catalogue = demo_catalogue if case['name'].startswith('demo_') else catalogue
+            row = run_case(case, mode, active_catalogue, args.base_url, args.model, args.timeout)
             report['results'].append(row)
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')

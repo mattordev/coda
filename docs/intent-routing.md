@@ -18,6 +18,13 @@ CODA sets the router up after loading the command modules:
 The command cache stores module paths, not a separate copy of the intent
 metadata. The module remains the source of truth.
 
+When an enabled system policy grants scheduled actions, the host also registers
+the `schedule_action` intent. Its schema lists current approved action IDs and
+literal time/timezone fields. It uses the existing local classifier and argument
+extraction path, followed by the scheduler's host validation and one-use approval;
+it is not an MCP server. Exact natural-language scheduling templates bypass
+model work before generic routing. See [system execution and scheduling](system-execution-policy.md).
+
 ## Request Flow
 
 The default strategy order is:
@@ -47,9 +54,11 @@ Rule-based matches currently use a confidence of `1.0`. If more than one
 strategy returns a clarification candidate, the router keeps the strongest
 one. Equal scores keep the earlier strategy result.
 
-The router can report that a result needs clarification, although the current
-runtime does not start a clarification conversation yet. An unaccepted result
-continues to the normal LLM fallback when that fallback is enabled.
+The runtime asks for clarification when the router reports an uncertain match.
+Scheduling additionally retains a bounded draft for missing action/time/timezone
+values. A draft is separate from approval and cannot save or execute work.
+Genuinely unmatched ordinary messages can continue to the normal LLM fallback;
+an explicit unsupported scheduling request gets a non-executing explanation.
 
 ## Dispatcher
 
@@ -142,3 +151,25 @@ Run the complete test suite with:
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+## Runtime boundaries and extension points
+
+The runtime creates a request context before calling `utils/on_command.py`.
+Pending approvals, explicit system operations, and recognized contextual tool
+follow-ups can resolve there before generic intent dispatch. MCP discovery
+populates the same registry as native commands. Tool argument validation,
+permissions, confirmation, and execution remain downstream of selection.
+Ordinary conversation uses the provider router only after the current request
+has no accepted tool route.
+
+A future strategy can return the existing `IntentResult` contract and be
+registered through `ai/intents/factory.py`. Its confidence and clarification
+behavior must be evaluated against the current strategy order and thresholds.
+Preserve cancellation, trace correlation, privacy at provider boundaries, and
+the dispatcher's independent validation and approval checks. Tool metadata and
+the active catalogue can change as discovery or permissions change. Any strategy
+that caches candidates must account for those changes.
+
+Use the [live workflow regression baseline](live-workflow-regressions.md) to
+check resolved routes, false acceptances, and provider latency before changing
+strategy order or enabling a new strategy.

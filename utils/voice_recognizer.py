@@ -6,6 +6,7 @@ import http.client
 import speech_recognition as sr
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import monotonic
 # import pocketsphinx5 as ps5
 import utils.dashboard_state as dashboard_state
 import utils.on_command as command
@@ -80,9 +81,12 @@ def _tokenize_text(message):
 
 
 def _has_wakeword(message, wakewords):
-    message_words = set(_tokenize_text(message))
-    wakeword_set = {w.lower() for w in wakewords}
-    return not wakeword_set.isdisjoint(message_words)
+    return _matched_wakeword(message, wakewords) is not None
+
+
+def _matched_wakeword(message, wakewords):
+    configured = {word.lower() for word in wakewords}
+    return next((word for word in _tokenize_text(message) if word in configured), None)
 
 
 def _strip_text_before_wakeword(message, wakewords):
@@ -248,6 +252,8 @@ def run(
         return
 
     previous_status = None
+    last_unintelligible_notice = float('-inf')
+
     def current_capture_state():
         return VoiceCaptureState(
             follow_up_active=active_follow_up_state.is_active(),
@@ -329,7 +335,8 @@ def run(
                 not follow_up_active
                 and active_follow_up_state.is_active()
             )
-            has_wakeword = _has_wakeword(message, wakeword)
+            matched_wakeword = _matched_wakeword(message, wakeword)
+            has_wakeword = matched_wakeword is not None
             wakeword_command_message = _strip_text_before_wakeword(
                 message,
                 wakeword,
@@ -384,7 +391,10 @@ def run(
 
             if follow_up_active:
                 if is_stop_phrase(message):
-                    command.cancel_pending_confirmation()
+                    if cancel_active_request is not None:
+                        cancel_active_request()
+                    elif command.cancel_pending_confirmation():
+                        print("[VOICE] Pending approval cancelled.")
                     active_follow_up_state.close()
                     if debug_enabled:
                         print("[VOICE] Follow-up ended by user.")
@@ -399,12 +409,14 @@ def run(
                 command_message = wakeword_command_message
 
                 if not command_message:
+                    active_follow_up_state.open(min(30.0, get_follow_up_timeout_seconds()))
+                    report_waiting(current_capture_state())
                     if debug_enabled:
-                        print("[VOICE] Wakeword detected without follow-up speech.")
+                        print(f"[VOICE] Wakeword {matched_wakeword!r} matched an exact token. Waiting for a request.")
                     continue
 
                 if debug_enabled:
-                    print(f"[VOICE] Wakeword detected. Parsed message: {command_message}")
+                    print(f"[VOICE] Wakeword {matched_wakeword!r} matched an exact token. Parsed message: {command_message}")
             else:
                 if follow_up_opened_after_capture:
                     print(
@@ -444,7 +456,11 @@ def run(
         except sr.UnknownValueError:
             if stop_event is not None and stop_event.is_set():
                 return
-            print("Heard audio but could not understand speech.")
+            now = monotonic()
+            if (now - last_unintelligible_notice >= 5
+                    and (debug_enabled or active_follow_up_state.is_active() or mode == 'response')):
+                print("Heard audio but could not understand speech.")
+                last_unintelligible_notice = now
             continue
         except sr.RequestError as e:
             if stop_event is not None and stop_event.is_set():

@@ -220,7 +220,7 @@ def _call_provider_with_health(
         )
         return None, f"{provider} is temporarily unavailable after a recent failure.", True
 
-    if failed_attempts >= 2 and not _is_cancelled(cancel_event):
+    if failed_attempts == 2 and not _is_cancelled(cancel_event):
         context = current_request()
         if context is not None and context.progress is not None:
             try:

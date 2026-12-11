@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from ai.llm_router import core
+from ai.request_context import request_context
 from ai.providers.telemetry import ProviderCallResult
 from ai.telemetry.models import (
     AttemptOutcome,
@@ -122,6 +123,22 @@ class CrossProviderRoutingTests(unittest.TestCase):
         self.assertFalse(attempt.is_retry)
         self.assertFalse(attempt.is_fallback)
         self.assertEqual(attempt.metrics, metrics)
+
+    def test_recovery_feedback_occurs_once_after_two_real_failures(self):
+        progress = mock.Mock()
+        names = ['first', 'cooldown', 'second', 'third', 'fourth']
+        with (
+            request_context(progress=progress),
+            mock.patch.object(core.logger, 'should_skip_provider', side_effect=lambda name: name == 'cooldown'),
+            mock.patch.object(core.logger, 'log_attempt'),
+            mock.patch.object(core.logger, 'record_attempt'),
+            mock.patch.object(core.logger, 'log_failure'),
+            mock.patch.object(core.llm_service, 'call_provider', side_effect=[
+                (None, 'failed'), (None, 'failed'), (None, 'failed'), ('recovered', None),
+            ]),
+        ):
+            self.assertEqual(core._try_providers(names, 'fixture', 0), ('recovered', None))
+        progress.assert_called_once_with('multiple_provider_failures')
 
     def test_failure_empty_and_cooldown_outcomes_are_distinct(self):
         cases = (

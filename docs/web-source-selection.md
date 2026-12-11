@@ -202,8 +202,16 @@ an old child cannot silently keep serving the previous provider configuration.
 The fixed grammar recognises `research ...`, `explain ... using web sources`,
 `compare ... using sources`, explicit page URLs, and numbered/quoted source
 choices. Other questions retain normal intent routing; there is no unrestricted
-research agent. Source comparisons, partial results and article text pass through
-the existing privacy-controlled interpretation path. Direct interpretation mode
+research agent. Source comparisons select literal retrieved passages locally;
+other partial results and article text use the existing privacy-controlled
+interpretation path. For limitations, drawbacks, shortcomings or restrictions,
+comparison evidence must contain both subject language and a limitation cue.
+Adjacent subject words also match compound identifiers such as `HTMLParser`.
+Introductions and advantages alone cannot establish a limitation. This is a
+conservative lexical filter, not semantic understanding: differently phrased
+evidence may be missed, and fewer than two qualifying sources are reported as
+insufficient for a full comparison. Source numbers and partial-text labels are
+preserved. Direct interpretation mode
 returns a bounded receipt instead. No-readable-text workflows never call a model
 to invent article contents. Generated HTTP/FTP/file citation URLs absent from the
 observed evidence are removed; normal model factual limitations still apply.

@@ -15,6 +15,7 @@ from ai.request_context import current_request, request_context
 from runtime import model_warmup
 from runtime.schedule_worker import SchedulerService
 from runtime.schedule_commands import configured_policy_path
+from runtime.schedule_presentation import completion_speech
 from runtime.action_commands import background_actions
 
 import os
@@ -36,6 +37,11 @@ import threading
 import re
 from pathlib import Path
 from queue import Empty, Full, Queue
+
+_LEGACY_PACKAGED_WAKEWORDS = ("coda", "kodak", "koda", "coder", "skoda", "powder", "kodi", "system", "jeff")
+_LEGACY_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_PACKAGED_WAKEWORDS if word != "koda")
+_DEFAULT_WAKEWORDS = tuple(word for word in _LEGACY_PACKAGED_WAKEWORDS if word != "system")
+
 
 commands = {}  # ALL COMMANDS TO BE USED BY OPERATOR
 wakewords = []
@@ -310,6 +316,8 @@ def load_wakewords():
     except FileNotFoundError as e:
         raise e
 
+    if tuple(wakewords) in (_LEGACY_DEFAULT_WAKEWORDS, _LEGACY_PACKAGED_WAKEWORDS):
+        return [word for word in wakewords if word != "system"]
     return wakewords
 
 
@@ -368,7 +376,10 @@ def _is_latest_request(request_id: str | None) -> bool:
 
 def cancel_active_request() -> str | None:
     """Request cancellation of the active runtime request."""
-    command.cancel_pending_confirmation()
+    follow_up_state.close()
+    approval_cancelled = command.cancel_pending_confirmation()
+    if approval_cancelled:
+        print("[RUNTIME] Pending approval cancelled.", flush=True)
     request_id = active_request_state.cancel_active()
     speech_cancel_event = runtime_queues.speech.cancel_current()
     playback_cancelled = (
@@ -384,10 +395,8 @@ def cancel_active_request() -> str | None:
     )
 
     if request_id is None and not speech_cancelled:
-        print(
-            "[RUNTIME] No active request to cancel",
-            flush=True,
-        )
+        if not approval_cancelled:
+            print("[RUNTIME] No active request, speech, or pending approval to cancel.", flush=True)
         return None
 
     if runtime_state.is_debug_enabled(default=False):
@@ -520,7 +529,8 @@ def _execution_loop(stop_event):
                         runtime_queues.speech.put(
                             SpeechTask(
                                 request_id=request.request_id,
-                                text=execution_result.response_text,
+                                text=getattr(command_result, "speech_text", None)
+                                or execution_result.response_text,
                                 cancel_event=request.cancel_event,
                                 open_follow_up=execution_result.open_follow_up,
                                 metrics=metrics,
@@ -582,8 +592,8 @@ def _event_loop(stop_event):
             if "service_error" in notice:
                 print(f"CODA: {notice['service_error']}")
                 continue
-            state = notice["state"].replace("_", " ")
-            print(f"CODA: Scheduled task {notice['id']} {state}. Say schedule history for details.")
+            feedback = completion_speech(notice, os.environ.get('CODA_SYSTEM_POLICY'))
+            print(f"CODA: {feedback} Task ID: {notice['id']}.")
             now = time.monotonic()
             if (
                 now >= next_schedule_announcement
@@ -594,7 +604,7 @@ def _event_loop(stop_event):
             ):
                 runtime_queues.speech.put(SpeechTask(
                     request_id=f"schedule-{notice['id']}-{notice['due']}",
-                    text=f"A scheduled task {state}. You can ask for schedule history.",
+                    text=feedback,
                     cancel_event=threading.Event(),
                 ))
                 next_schedule_announcement = now + 30
@@ -855,10 +865,7 @@ def _run_runtime(skip_update_check=False):
 
     manual_assisstant_input = _apply_cli_microphone_flags()
 
-    wakewords = [
-        "coda", "kodak", "coder", "skoda",
-        "powder", "kodi", "system", "jeff"
-        ]
+    wakewords = list(_DEFAULT_WAKEWORDS)
 
     update = None if skip_update_check else check_update_available()
     if update:

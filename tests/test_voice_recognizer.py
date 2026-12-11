@@ -27,6 +27,56 @@ def _captured_phrase(
 
 
 class VoiceRecognizerTests(unittest.TestCase):
+    def test_standalone_wakeword_accepts_next_phrase_without_queueing_itself(self):
+        stop, requests = Event(), RuntimeQueue()
+        phrases = iter(['Coda.', 'Compare the first two sources.'])
+        def transcribe(*_args):
+            return next(phrases), 'fixture'
+
+        def submit(request):
+            requests.put(request)
+            stop.set()
+            return request.request_id
+
+        with (
+            patch.object(voice_recognizer.sr, 'Recognizer', return_value=MagicMock(energy_threshold=100)),
+            patch.object(voice_recognizer, '_get_microphone', return_value=MagicMock()),
+            patch.object(voice_recognizer, 'listen_for_phrase',
+                         side_effect=lambda _r, _s, capture_state, **_kw:
+                         _captured_phrase(follow_up_active=capture_state().follow_up_active)),
+            patch.object(voice_recognizer.stt_service, 'transcribe_audio', side_effect=transcribe),
+            patch.object(voice_recognizer.dashboard_state, 'record_user_message'),
+            patch('builtins.print') as output,
+        ):
+            voice_recognizer.run(['coda'], {}, stop_event=stop, request_queue=requests,
+                                submit_request=submit, follow_up_state=FollowUpState())
+        self.assertEqual(requests.get(timeout=0).message, 'Compare the first two sources.')
+        self.assertIn('Waiting for follow-up', [call.args[0] for call in output.call_args_list])
+
+    def test_unintelligible_speech_notices_are_rate_limited_in_debug_mode(self):
+        stop = Event()
+        times = iter([10.0, 11.0, 15.0])
+
+        def clock():
+            try:
+                return next(times)
+            except StopIteration:
+                stop.set()
+                return 16.0
+
+        with (
+            patch.object(voice_recognizer.sr, 'Recognizer', return_value=MagicMock(energy_threshold=100)),
+            patch.object(voice_recognizer, '_get_microphone', return_value=MagicMock()),
+            patch.object(voice_recognizer, 'listen_for_phrase', side_effect=voice_recognizer.sr.UnknownValueError),
+            patch.object(voice_recognizer, 'monotonic', side_effect=clock),
+            patch.object(voice_recognizer.runtime_state, 'is_debug_enabled', return_value=True),
+            patch('builtins.print') as output,
+        ):
+            voice_recognizer.run(['coda'], {}, stop_event=stop, request_queue=RuntimeQueue())
+        notices = [call for call in output.call_args_list if
+                   call.args[0] == 'Heard audio but could not understand speech.']
+        self.assertEqual(len(notices), 2)
+
     def test_dashboard_write_denials_do_not_stop_current_or_next_voice_request(self):
         stop, requests = Event(), RuntimeQueue()
         recognizer = MagicMock()

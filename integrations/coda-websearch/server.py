@@ -101,7 +101,7 @@ def search_searxng(base_url: str, query: str, limit: int, timeout: int) -> list:
 
 @server.tool(structured_output=False)
 def search_web(query: str, max_results: int | None = None) -> CallToolResult:
-    """Search the web and return matching pages."""
+    """Search the web for a query and return ranked titles, URLs, and snippets without fetching result pages."""
     if not isinstance(query, str) or not query.strip() or len(query) > 1000:
         return search_failure("invalid_arguments", "Search query must contain from 1 to 1000 characters.")
     if max_results is not None and type(max_results) is not int:

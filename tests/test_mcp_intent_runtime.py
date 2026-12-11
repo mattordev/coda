@@ -1,6 +1,7 @@
 """Tool actions travel through the same entry point as manual and voice input."""
 
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -36,7 +37,9 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         extraction.assert_called_once()
 
     def setUp(self):
-        for name in ("_mcp_catalog", "_pending_confirmation", "_intent_router", "_intent_registry"):
+        # This fixture owns only native/MCP intents, independent of local grants.
+        self.enterContext(patch.dict(os.environ, {'CODA_SYSTEM_POLICY': ''}))
+        for name in ("_mcp_catalog", "_pending_confirmation", "_pending_schedule", "_intent_router", "_intent_registry"):
             guard = patch.object(runtime, name, None)
             guard.start()
             self.addCleanup(guard.stop)

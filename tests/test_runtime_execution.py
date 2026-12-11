@@ -257,7 +257,8 @@ class RuntimeExecutionTests(unittest.TestCase):
         )
         command_result = SimpleNamespace(
             handled=True,
-            response_text="Voice response",
+            response_text="Queued as job 1. Job ID: fixture.",
+            speech_text="Queued as job 1.",
             open_follow_up=True,
         )
 
@@ -290,6 +291,8 @@ class RuntimeExecutionTests(unittest.TestCase):
 
         self.assertTrue(result.open_follow_up)
         self.assertTrue(speech_task.open_follow_up)
+        self.assertEqual(result.response_text, "Queued as job 1. Job ID: fixture.")
+        self.assertEqual(speech_task.text, "Queued as job 1.")
 
     def test_execution_loop_tracks_active_request(self):
         queues = RuntimeQueues()
@@ -407,9 +410,18 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertIsNone(cancelled_id)
         speech_processor.stop.assert_not_called()
         print_output.assert_called_once_with(
-            "[RUNTIME] No active request to cancel",
+            "[RUNTIME] No active request, speech, or pending approval to cancel.",
             flush=True,
         )
+
+    def test_cancel_active_request_reports_pending_approval_when_idle(self):
+        with (
+            patch.object(coda_runtime, 'active_request_state', ActiveRequestState()),
+            patch.object(coda_runtime.command, 'cancel_pending_confirmation', return_value=True),
+            patch('builtins.print') as output,
+        ):
+            self.assertIsNone(coda_runtime.cancel_active_request())
+        output.assert_called_once_with('[RUNTIME] Pending approval cancelled.', flush=True)
 
     def test_cancel_active_request_stops_speech_when_execution_is_idle(self):
         queues = RuntimeQueues()
