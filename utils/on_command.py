@@ -31,6 +31,12 @@ from ai.tools.result_summary import _presentation_style, _question_text
 from utils.web_requests import normalize_spoken, browser_request
 from ai.tools.captures import retain_capture
 from runtime.schedule_commands import schedule_command
+from runtime.schedule_presentation import ScheduleReply
+from runtime.schedule_language import (
+    INTENT_NAME as SCHEDULE_INTENT, scheduling_intent, deterministic_fields,
+    propose_natural_schedule, continue_schedule,
+    is_schedule_request,
+)
 from runtime.action_commands import BackgroundSubmission, action_command
 
 
@@ -39,11 +45,12 @@ _intent_registry = None
 _mcp_catalog = None
 _pending_confirmation = None
 _pending_source_read = None
+_pending_schedule = None
 
 
 @dataclass(frozen=True)
 class _LocalConfirmation:
-    callback: Callable[[Event | None], str | BackgroundSubmission]
+    callback: Callable[[Event | None], str | BackgroundSubmission | ScheduleReply]
     expires: float
 
 
@@ -76,6 +83,29 @@ class CommandResult:
         return self.handled
 
 
+def _local_result(response, *, open_follow_up=False):
+    if isinstance(response, ScheduleReply):
+        return CommandResult(True, response_text=response.text, speech_text=response.speech_text,
+                             open_follow_up=open_follow_up)
+    return CommandResult(True, response_text=response, open_follow_up=open_follow_up)
+
+
+def _command_registry(commands):
+    registry = create_command_registry(commands)
+    schedule = scheduling_intent()
+    if schedule is not None:
+        registry.register(schedule)
+    return registry
+
+
+def _schedule_result(plan):
+    global _pending_confirmation, _pending_schedule
+    response, confirm, draft = plan
+    _pending_confirmation = _LocalConfirmation(confirm, time.monotonic() + 60) if confirm else None
+    _pending_schedule = (draft, time.monotonic() + 60) if draft else None
+    return _local_result(response, open_follow_up=confirm is not None or draft is not None)
+
+
 def run(message, commands, debug=False, cancel_event: Event | None = None):
     return on_command(message, commands, debug=debug, cancel_event=cancel_event)
 
@@ -92,7 +122,7 @@ def configure_intent_router(commands, *, mcp_manager=None):
     _pending_confirmation = None
     _mcp_catalog = MCPRuntimeCatalog(mcp_manager)
 
-    _intent_registry = create_command_registry(commands)
+    _intent_registry = _command_registry(commands)
     _intent_router = create_router(_intent_registry)
 
 
@@ -104,8 +134,9 @@ def start_tools():
 
 
 def shutdown_tools(*, timeout_seconds=10):
-    global _pending_confirmation
+    global _pending_confirmation, _pending_schedule
     _pending_confirmation = None
+    _pending_schedule = None
     _cancel_source_offer()
     llm_service.clear_tool_focus()
     if _mcp_catalog is not None:
@@ -115,9 +146,10 @@ def shutdown_tools(*, timeout_seconds=10):
 
 def cancel_pending_confirmation():
     """A stop phrase cancels approval even when there is no active execution."""
-    global _pending_confirmation
+    global _pending_confirmation, _pending_schedule
     pending = _pending_confirmation
     _pending_confirmation = None
+    _pending_schedule = None
     _cancel_source_offer()
     _clear_non_web_focus()
     if pending is None:
@@ -160,6 +192,7 @@ def _dispatch_intent(
     debug=False,
     cancel_event=None,
     user_message=None,
+    schedule_reference=None,
 ) -> CommandResult | None:
     """Route and dispatch an accepted intent or return None."""
     global _intent_router
@@ -181,7 +214,7 @@ def _dispatch_intent(
             print("[MCP DEBUG] Discovered intents:", [intent.name for intent in intents])
         if cancel_event is not None and cancel_event.is_set():
             return CommandResult(handled=False)
-        registry = create_command_registry(commands)
+        registry = _command_registry(commands)
         for intent in intents:
             registry.register(intent)
         _intent_registry = registry
@@ -200,7 +233,7 @@ def _dispatch_intent(
         if cancel_event is not None and cancel_event.is_set():
             return CommandResult(handled=False)
         if intents:
-            registry = create_command_registry(commands)
+            registry = _command_registry(commands)
             for intent in intents:
                 registry.register(intent)
             _intent_registry = registry
@@ -230,6 +263,16 @@ def _dispatch_intent(
         if message.lower().startswith("mcp."):
             return CommandResult(handled=True, response_text="That MCP tool is unavailable. Check its configuration and discovery status.")
         return None
+
+    if result.intent.name == SCHEDULE_INTENT:
+        try:
+            arguments = prepare_arguments(result, message, cancel_event=cancel_event)
+        except (ValueError, TypeError):
+            return CommandResult(True, response_text='I could not interpret that schedule. '
+                                 'Please give one approved action and a one-off time.')
+        return _schedule_result(propose_natural_schedule(
+            message, arguments, reference=time.time() if schedule_reference is None else schedule_reference,
+            cancel_event=cancel_event))
 
     if result.intent.input_schema is not None:
         try:
@@ -449,11 +492,14 @@ def on_command(msg, commands, debug=False, cancel_event: Event | None = None):
 def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
     global _pending_confirmation
     global _pending_source_read
+    global _pending_schedule
+    schedule_reference = time.time()
     normalized_message = normalize_spoken(msg)
 
     cancelled_result = _get_cancellation_result(cancel_event, debug)
     if cancelled_result is not None:
         _pending_confirmation = None
+        _pending_schedule = None
         _cancel_source_offer()
         _clear_non_web_focus()
         return cancelled_result
@@ -478,6 +524,8 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
     _pending_source_read = None
     pending = _pending_confirmation
     _pending_confirmation = None
+    schedule_draft = _pending_schedule
+    _pending_schedule = None
     if pending is not None:
         expires = pending.expires if isinstance(pending, _LocalConfirmation) else pending[2]
         answer = normalized_message.lower().rstrip(".!?")
@@ -496,7 +544,7 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
                 if isinstance(result, BackgroundSubmission):
                     speech = f"Background action queued as job {result.number}."
                     return CommandResult(True, response_text=f"{speech} Job ID: {result.job_id}.", speech_text=speech)
-                return CommandResult(handled=True, response_text=result)
+                return _local_result(result)
 
     if pending is None and normalized_message.casefold().rstrip(".!?") in ("confirm", "approve"):
         return CommandResult(handled=True, response_text="There is no action waiting for confirmation.")
@@ -506,7 +554,21 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
         response, confirm = local_reply
         if confirm is not None:
             _pending_confirmation = _LocalConfirmation(confirm, time.monotonic() + 60)
-        return CommandResult(handled=True, response_text=response, open_follow_up=confirm is not None)
+        return _local_result(response, open_follow_up=confirm is not None)
+
+    if schedule_draft is not None:
+        draft, expires = schedule_draft
+        if normalized_message.casefold().rstrip('.!?') in ('cancel', 'no', 'deny'):
+            return CommandResult(True, response_text='Schedule request cancelled.')
+        if time.monotonic() < expires:
+            plan = continue_schedule(draft, normalized_message, cancel_event=cancel_event)
+            if plan is not None:
+                return _schedule_result(plan)
+
+    schedule_fields = deterministic_fields(normalized_message)
+    if schedule_fields is not None:
+        return _schedule_result(propose_natural_schedule(
+            normalized_message, schedule_fields, reference=schedule_reference, cancel_event=cancel_event))
 
     answer = normalized_message.casefold().rstrip('.!?')
     answer = ' '.join(answer.replace(',', ' ').split())
@@ -564,17 +626,23 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
         commands,
         debug=debug,
         cancel_event=cancel_event,
+        schedule_reference=schedule_reference,
     )
 
     cancelled_result = _get_cancellation_result(cancel_event, debug)
     if cancelled_result is not None:
         _pending_confirmation = None
+        _pending_schedule = None
         return cancelled_result
 
     if dispatch_result is not None:
         if dispatch_result.tool_result is None or not dispatch_result.tool_result.success:
             llm_service.clear_tool_focus()
         return dispatch_result
+
+    if is_schedule_request(normalized_message):
+        return CommandResult(True, response_text='I could not identify a supported schedule. '
+                             'Please give one approved action and a one-off time.')
 
     llm_service.clear_tool_focus()
     if debug:

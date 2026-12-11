@@ -111,6 +111,64 @@ For offline inspection, run
 `python -m runtime.schedule_inspect <database> <tasks|history|pending>`.
 This opens the existing database read-only.
 
+### Natural-language one-off scheduling
+
+With a configured, enabled policy, voice and manual input can propose a future
+run of an action that already has `scheduled: true`. For example:
+
+```text
+check python version in five minutes
+in two minutes, run python-version
+check python version tomorrow at 9 AM Europe/London
+schedule python-version on 2027-01-15T09:00 UTC
+```
+
+Exact supported request templates run locally without a model. Other wording,
+such as "Could you arrange a Python version check in five minutes?", uses the
+existing local intent classifier and schema-validated argument extraction.
+`CODA_INTENT_LOCAL_CLASSIFIER` and the existing local-provider/workload settings
+control that path. No cloud provider is required for scheduling interpretation.
+An unavailable model or malformed output cannot save a schedule.
+
+The model identifies a currently approved action and copies the time wording;
+the host computes the due time from the original request's clock reference.
+Relative delays support seconds, minutes, hours and days, bounded to 366 days.
+Numbers may be digits or words one through twelve. Absolute requests support
+ISO dates, today/tomorrow with an AM/PM or 24-hour clock, and a named timezone.
+`CODA_SCHEDULE_TIMEZONE` optionally supplies the timezone for natural-language
+requests. When it is unset, relative delays use UTC in the exact console preview; absolute
+requests ask for a timezone instead of guessing. Ambiguous/nonexistent local
+times still use the existing daylight-saving validation.
+
+Missing action/time/timezone values prompt a bounded follow-up. A clarification
+does not grant permission: the complete proposal is previewed and requires a
+separate `confirm`. Clarifications expire after 60 seconds, preserve the original
+relative-time reference, and are cleared by stop, cancellation or unrelated
+requests. Policy changes invalidate them. Existing approval expiry and policy
+revalidation remain in force before a schedule is saved or executed.
+
+Only one action and one occurrence are supported through this interface.
+Calendar recurrence ("every weekday"), general reminders, arbitrary programs
+and multi-step tasks are excluded. Existing structured interval scheduling and
+exact JSON commands remain available unchanged.
+
+### Spoken feedback and exact inspection
+
+Schedule previews and save acknowledgements speak the action and a readable
+date/time in `CODA_SCHEDULE_TIMEZONE`, or the system-local timezone when unset.
+It omits timezone labels in speech; the exact stored timezone remains in visible
+details. Times are converted to that default speech timezone, including daylight
+saving, rather than merely hiding a label on a foreign time.
+List/history/pending use readable console records with action,
+outcome, dated local time and task ID. Add `--json` (for example,
+`schedule history --json`) for exact fields and epoch timestamps, including an
+empty JSON array when no records exist. Speech gives an overview with at most
+three records in either mode; it does not recite raw JSON.
+Idle completion speech names the action when its metadata is available, with
+a generic completion notice if inspection is unavailable. It never speaks the
+opaque task ID by default. Exact task IDs are still required for the existing
+pause/resume/edit/cancel/acknowledge commands.
+
 To turn off automatic execution, remove `CODA_SYSTEM_POLICY` from the
 launch environment and restart CODA. To retain history when switching
 installations, keep the policy and database together in the same external
