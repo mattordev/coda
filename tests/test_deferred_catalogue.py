@@ -125,3 +125,22 @@ class DeferredCatalogueTests(unittest.TestCase):
         self.assertTrue(manager.replace_definition(replace(definition, trusted=False)).success)
         self.assertEqual(catalogue.snapshot(), ())
         self.assertEqual(catalogue.discover(), ())
+
+    def test_extraction_cannot_switch_to_another_registered_tool(self):
+        registry = IntentRegistry()
+        for number in range(17):
+            registry.register(Intent(f"tool{number}", "Read", input_schema={"type": "object"}))
+        generate = Mock(side_effect=[
+            ('{"intent":"tool3","confidence":1,"arguments":null}', None),
+            ('{"intent":"tool4","confidence":1,"arguments":{}}', None)])
+        with self.assertRaisesRegex(ValueError, "unknown intent"):
+            LocalClassifierStrategy(generate).detect("read", registry)
+
+    def test_malformed_selection_stops_before_schema_extraction(self):
+        registry = IntentRegistry()
+        for number in range(17):
+            registry.register(Intent(f"tool{number}", "Read"))
+        generate = Mock(return_value=("not JSON", None))
+        with self.assertRaisesRegex(ValueError, "invalid JSON"):
+            LocalClassifierStrategy(generate).detect("read", registry)
+        generate.assert_called_once()

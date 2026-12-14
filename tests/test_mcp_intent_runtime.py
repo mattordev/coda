@@ -94,6 +94,40 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         self.addCleanup(runtime.shutdown_tools)
         return manager
 
+    def test_large_discovered_catalogue_defers_schemas_before_real_dispatch(self):
+        original = self.transport.request.side_effect
+
+        def expanded(definition, operation, **options):
+            result = original(definition, operation, **options)
+            if operation == "discover":
+                echo = result.data["tools"][0]
+                result.data["tools"].extend(
+                    dict(echo, name=f"other{number}") for number in range(17))
+            return result
+
+        self.transport.request.side_effect = expanded
+        self.configure()
+        result = runtime.on_command("please echo hello", {})
+        self.assertTrue(result.tool_result.success)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0]["arguments"], {"message": "hello"})
+        self.assertEqual(self.generate.call_count, 2)
+        selection = json.loads(self.generate.call_args_list[0].args[0][1]["content"])
+        extraction = json.loads(self.generate.call_args_list[1].args[0][1]["content"])
+        self.assertTrue(all(item["input_schema"] is None for item in selection["available_intents"]))
+        self.assertEqual([item["name"] for item in extraction["available_intents"]], ["mcp.test.echo"])
+        self.fallback.assert_not_called()
+
+    def test_revoked_configuration_is_removed_from_router_catalogue(self):
+        from dataclasses import replace
+        manager = self.configure()
+        self.assertTrue(runtime.on_command("please echo hello", {}).tool_result.success)
+        definition = manager._servers["test"].definition
+        self.assertTrue(manager.replace_definition(replace(definition, trusted=False)).success)
+        runtime.on_command("please echo hello", {})
+        self.assertIsNone(runtime._intent_registry.get("mcp.test.echo"))
+        self.assertEqual(len(self.calls), 1)
+
     def test_natural_language_selection_extracts_validated_arguments_and_records_context(self):
         self.configure()
         result = runtime.on_command("please echo hello", {})
