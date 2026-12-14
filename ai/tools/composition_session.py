@@ -63,6 +63,7 @@ class CompositionSession:
         self.responses.clear()
         self.arguments = None
         self.waiting = None
+        self.last_response = ""
         self.closed = True
 
     def summary(self, reason):
@@ -119,13 +120,14 @@ class CompositionSession:
             return self.summary("The next step failed or was denied. Nothing was retried.")
         self.completed.append(self.steps[self.index].tool)
         self.last_response = reply.response_text or ""
+        self.index += 1
+        self.waiting = None
         # Account for both retained binding data and presentation context.
         encoded = json.dumps(outcome.data, ensure_ascii=False, allow_nan=False)
         self.budget.retain(encoded)
         self.budget.retain(self.last_response)
         self.results.append(json.loads(encoded))
         self.responses.append(self.last_response)
-        self.index += 1
         self.arguments = None
         self.waiting = None
         return None
