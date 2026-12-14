@@ -223,6 +223,13 @@ def _dispatch_intent(
         # when the named server/tool is unavailable or misspelled.
         result = IntentRouter(registry, strategies=(ExactMatchStrategy(), CommandPrefixStrategy())).route(message)
     elif _mcp_catalog is not None and _intent_registry is not None:
+        # Drop revoked cached intents before deterministic matching as well as
+        # model selection, without connecting to any additional server.
+        registry = _command_registry(commands)
+        for intent in _mcp_catalog.snapshot():
+            registry.register(intent)
+        _intent_registry = registry
+        _intent_router = create_router(registry)
         result = IntentRouter(_intent_registry, strategies=(
             ExactMatchStrategy(), ExampleMatchStrategy(), CommandPrefixStrategy(),
         )).route(message)
@@ -232,12 +239,11 @@ def _dispatch_intent(
         intents = _mcp_catalog.discover(cancel_event=cancel_event)
         if cancel_event is not None and cancel_event.is_set():
             return CommandResult(handled=False)
-        if intents:
-            registry = _command_registry(commands)
-            for intent in intents:
-                registry.register(intent)
-            _intent_registry = registry
-            _intent_router = create_router(registry)
+        registry = _command_registry(commands)
+        for intent in intents:
+            registry.register(intent)
+        _intent_registry = registry
+        _intent_router = create_router(registry)
         result = _intent_router.route(message)
 
     if debug:

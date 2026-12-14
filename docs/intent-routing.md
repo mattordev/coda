@@ -173,3 +173,40 @@ that caches candidates must account for those changes.
 Use the [live workflow regression baseline](live-workflow-regressions.md) to
 check resolved routes, false acceptances, and provider latency before changing
 strategy order or enabling a new strategy.
+
+### Deferred schemas for larger catalogues
+
+Catalogues with more than 16 intents use a selection call containing bounded
+short descriptions and no input schemas. If a schema-bearing intent is selected,
+a second classifier call receives only that intent and its schema. Selection-call
+arguments are discarded. The existing host executor still validates arguments,
+permissions and approval; selection grants no authority. Smaller catalogues keep
+the existing single-call path and deterministic routing remains first.
+
+MCP discovery invalidates cached entries when a server is removed, disabled,
+untrusted or has a changed configuration revision. Discovery results from a
+superseded revision are discarded rather than restored into the cache.
+
+The classifier has a host-owned payload budget (64,000 characters by default,
+configurable through `LocalClassifierStrategy(max_payload_chars=...)`). Aliases
+and examples are individually bounded. Oversized requests fail before provider
+invocation; schemas are never cut to fit. Extraction cannot raise the confidence
+assigned by the selection call. This is a character bound, not a token estimate.
+
+Developer validation for deferred catalogues (run manually):
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_deferred_catalogue.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_local_classifier.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_mcp_bundle_catalog.py -v
+```
+
+The first group checks deferred schema exposure, small-catalogue compatibility,
+confidence preservation, payload rejection and discovery cache invalidation. The
+other groups retain existing classifier and MCP configuration/permission coverage.
+
+Routing refreshes its MCP registry from a permission/revision-checked cached
+snapshot before deterministic matching. Empty discovery also replaces the old
+registry. A snapshot performs no server connection; current execution policy
+continues to be checked at dispatch. The additional snapshot/configuration
+replacement regressions must be run manually after this refinement.
