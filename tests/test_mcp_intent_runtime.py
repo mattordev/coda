@@ -94,6 +94,82 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         self.addCleanup(runtime.shutdown_tools)
         return manager
 
+    def test_composition_dispatches_dependent_calls_through_runtime(self):
+        from ai.tools.composition import SequenceStep, ResultBinding
+        self.configure()
+        steps = (SequenceStep("mcp.test.echo", {"message": "hello"}),
+                 SequenceStep("mcp.test.echo", bindings={"message": ResultBinding(0, ("structuredContent", "message"))}))
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(runtime, "plan_request", return_value=steps):
+            reply = runtime.on_command("compose echo hello then echo the result", {})
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[1]["arguments"], {"message": "hello"})
+        self.assertIn("Completed 2 of 2", reply.response_text)
+        self.assertIsNone(runtime._pending_composition)
+
+    def test_composition_requires_separate_approval_for_each_step(self):
+        from ai.tools.composition import SequenceStep
+        self.configure(confirm=True)
+        steps = (SequenceStep("mcp.test.echo", {"message": "hello"}),) * 2
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(runtime, "plan_request", return_value=steps):
+            runtime.on_command("compose echo hello twice", {})
+            self.assertEqual(self.calls, [])
+            runtime.on_command("confirm", {})
+            self.assertEqual(len(self.calls), 1)
+            self.assertIsNotNone(runtime._pending_confirmation)
+            runtime.on_command("confirm", {})
+            self.assertEqual(len(self.calls), 2)
+            self.assertIsNone(runtime._pending_composition)
+
+    def test_composition_missing_argument_resumes_only_its_step(self):
+        from ai.tools.composition import SequenceStep
+        self.configure()
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(
+                runtime, "plan_request", return_value=(SequenceStep("mcp.test.echo"),)):
+            reply = runtime.on_command("compose echo a message", {})
+            self.assertIn("message", reply.response_text)
+            self.assertEqual(self.calls, [])
+            runtime.on_command('{"message":"hello"}', {})
+        self.assertEqual(len(self.calls), 1)
+        self.assertIsNone(runtime._pending_composition)
+
+    def test_composition_permission_revoked_while_paused_cannot_resume(self):
+        from dataclasses import replace
+        from ai.tools.composition import SequenceStep
+        manager = self.configure(confirm=True)
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(
+                runtime, "plan_request", return_value=(SequenceStep("mcp.test.echo", {"message": "hello"}),)):
+            runtime.on_command("compose echo hello", {})
+            definition = manager._servers["test"].definition
+            self.assertTrue(manager.replace_definition(replace(definition, trusted=False)).success)
+            runtime.on_command("confirm", {})
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(runtime._pending_composition)
+        self.assertIsNone(runtime._pending_confirmation)
+
+    def test_composition_expired_pause_does_not_execute(self):
+        from ai.tools.composition import SequenceStep
+        self.configure(confirm=True)
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(
+                runtime, "plan_request", return_value=(SequenceStep("mcp.test.echo", {"message": "hello"}),)):
+            runtime.on_command("compose echo hello", {})
+            runtime._pending_composition._expire()
+            runtime.on_command("confirm", {})
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(runtime._pending_composition)
+        self.assertIsNone(runtime._pending_confirmation)
+
+    def test_composition_cancel_discards_pending_approval(self):
+        from ai.tools.composition import SequenceStep
+        self.configure(confirm=True)
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(
+                runtime, "plan_request", return_value=(SequenceStep("mcp.test.echo", {"message": "hello"}),)):
+            runtime.on_command("compose echo hello", {})
+            runtime.on_command("cancel", {})
+            runtime.on_command("confirm", {})
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(runtime._pending_confirmation)
+        self.assertIsNone(runtime._pending_composition)
+
     def test_large_discovered_catalogue_defers_schemas_before_real_dispatch(self):
         original = self.transport.request.side_effect
 
@@ -435,6 +511,26 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         self.assertLessEqual(len(local), 2000)
         self.assertLessEqual(len(cloud), 2000)
         self.assertNotIn(secret, cloud)
+
+    def test_real_stdio_composed_requests_share_the_current_dispatch_path(self):
+        from ai.tools.composition import SequenceStep, ResultBinding
+        with tempfile.TemporaryDirectory() as directory:
+            manager = LocalMCPManager([LocalServerDefinition(
+                "test", sys.executable,
+                args=(str(Path(__file__).with_name("mcp_stdio_server.py")), "normal", str(Path(directory) / "pid")),
+                trusted=True, allowed_tools=frozenset({"echo"}), session_mode="persistent",
+                startup_timeout_seconds=15)])
+            runtime.configure_intent_router({}, mcp_manager=manager)
+            steps = (SequenceStep("mcp.test.echo", {"message": "hello"}),
+                     SequenceStep("mcp.test.echo", bindings={"message": ResultBinding(0, ("structuredContent", "message"))}))
+            try:
+                with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}), patch.object(runtime, "plan_request", return_value=steps):
+                    reply = runtime.on_command("compose echo hello then echo the result", {})
+                self.assertIn("Completed 2 of 2", reply.response_text)
+                self.assertIsNone(runtime._pending_composition)
+                self.fallback.assert_not_called()
+            finally:
+                self.assertTrue(runtime.shutdown_tools()["test"].success)
 
     def test_real_stdio_natural_language_request_runs_through_runtime_entry_point(self):
         with tempfile.TemporaryDirectory() as directory:

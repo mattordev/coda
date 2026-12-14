@@ -1,0 +1,131 @@
+"""One request-local sequence with approval and argument pauses."""
+from copy import deepcopy
+import json
+from threading import Event, Timer
+import time
+
+from ai.tools.composition import _bound_value
+from ai.tools.execution_budget import ExecutionBudget, ExecutionLimits, BudgetExceeded
+from ai.tools.validation import MissingArguments, compile_input_schema, validate_arguments
+
+
+class SequenceCancellation:
+    def __init__(self):
+        self.local = Event()
+        self.parent = None
+
+    def is_set(self):
+        return self.local.is_set() or (self.parent is not None and self.parent.is_set())
+
+    def set(self):
+        self.local.set()
+
+    def wait(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not self.is_set():
+            if deadline is not None and time.monotonic() >= deadline:
+                return self.is_set()
+            self.local.wait(0.05 if deadline is None else min(0.05, max(0, deadline - time.monotonic())))
+        return True
+
+
+class CompositionSession:
+    def __init__(self, limits=None):
+        self.event = SequenceCancellation()
+        self.budget = ExecutionBudget(limits or ExecutionLimits(max_seconds=180), cancel_event=self.event)
+        self.timer = Timer(self.budget.limits.max_seconds, self._expire)
+        self.timer.daemon = True
+        self.steps = ()
+        self.index = 0
+        self.results = []
+        self.responses = []
+        self.original_message = "Composed request"
+        self.completed = []
+        self.waiting = None
+        self.arguments = None
+        self.missing = ()
+        self.last_response = ""
+        self.closed = False
+        self.requires_optin = True
+        self.timer.start()
+
+    def _expire(self):
+        self.event.set()
+        if self.waiting is not None:
+            self.results.clear()
+            self.responses.clear()
+            self.arguments = None
+
+    def close(self):
+        self.timer.cancel()
+        self.event.set()
+        self.results.clear()
+        self.responses.clear()
+        self.arguments = None
+        self.waiting = None
+        self.closed = True
+
+    def summary(self, reason):
+        text = f"Completed {len(self.completed)} of {len(self.steps)} steps. "
+        if self.completed:
+            text += "Completed tools: " + ", ".join(self.completed) + ". "
+        if self.index < len(self.steps):
+            text += "Remaining tools: " + ", ".join(step.tool for step in self.steps[self.index:]) + ". "
+        text += reason
+        self.close()
+        return text
+
+    def resolve_arguments(self, resolve):
+        self.budget.check()
+        step = self.steps[self.index]
+        intent = resolve(step.tool)
+        if intent is None or intent.input_schema is None:
+            raise ValueError("The selected tool is no longer available.")
+        if self.arguments is None:
+            self.arguments = deepcopy(step.arguments)
+            for name, source in step.bindings.items():
+                if source.path == ("$response",):
+                    if type(source.step) is not int or not 0 <= source.step < self.index:
+                        raise ValueError("Invalid response binding.")
+                    self.arguments[name] = self.responses[source.step]
+                else:
+                    self.arguments[name] = _bound_value(source, self.results, self.index)
+        return validate_arguments(compile_input_schema(intent.input_schema), self.arguments)
+
+    def supply(self, message):
+        if len(message) > 4000:
+            raise ValueError("The clarification is too long.")
+        try:
+            patch = json.loads(message)
+        except ValueError:
+            if len(self.missing) != 1:
+                raise ValueError("Supply the missing values as a JSON object.") from None
+            patch = {self.missing[0]: message}
+        if not isinstance(patch, dict):
+            if len(self.missing) != 1:
+                raise ValueError("Supply the missing values as a JSON object.")
+            patch = {self.missing[0]: patch}
+        if not patch or set(patch) - set(self.missing):
+            raise ValueError("Only the requested missing fields can be supplied.")
+        self.arguments.update(patch)
+        self.waiting = None
+
+    def observe(self, reply):
+        outcome = reply.tool_result
+        if outcome is None:
+            return self.summary("The step did not report a verified outcome. Nothing was retried.")
+        if not outcome.success:
+            self.budget.record_failure()
+            return self.summary("The next step failed or was denied. Nothing was retried.")
+        self.completed.append(self.steps[self.index].tool)
+        self.last_response = reply.response_text or ""
+        # Account for both retained binding data and presentation context.
+        encoded = json.dumps(outcome.data, ensure_ascii=False, allow_nan=False)
+        self.budget.retain(encoded)
+        self.budget.retain(self.last_response)
+        self.results.append(json.loads(encoded))
+        self.responses.append(self.last_response)
+        self.index += 1
+        self.arguments = None
+        self.waiting = None
+        return None

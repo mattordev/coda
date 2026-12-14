@@ -1,0 +1,56 @@
+"""Prepared tests for request state, cleanup and host-rendered bindings."""
+from types import SimpleNamespace
+import unittest
+from ai.intents.models import Intent
+from ai.tools.composition import SequenceStep, ResultBinding
+from ai.tools.composition_session import CompositionSession
+from ai.tools.models import ToolResult
+
+
+class CompositionSessionTests(unittest.TestCase):
+    def session(self):
+        session = CompositionSession()
+        self.addCleanup(session.close)
+        return session
+
+    def test_rendered_response_can_be_bound_without_changing_tool_identity(self):
+        session = self.session()
+        session.steps = (SequenceStep("read"), SequenceStep("save", bindings={"content": ResultBinding(0, ("$response",))}))
+        session.observe(SimpleNamespace(tool_result=ToolResult(True, {"text": "raw"}), response_text="A readable summary."))
+        save = Intent("save", "Save", input_schema={"type": "object", "required": ["content"],
+                    "properties": {"content": {"type": "string"}}})
+        arguments = session.resolve_arguments(lambda name: save)
+        self.assertEqual(arguments, {"content": "A readable summary."})
+        self.assertEqual(session.steps[1].tool, "save")
+
+    def test_clarification_cannot_replace_fields_not_requested(self):
+        session = self.session()
+        session.arguments = {"path": "fixed.txt"}
+        session.missing = ("content",)
+        with self.assertRaises(ValueError):
+            session.supply('{"path":"another.txt","content":"text"}')
+        self.assertEqual(session.arguments, {"path": "fixed.txt"})
+        session.supply("hello")
+        self.assertEqual(session.arguments, {"path": "fixed.txt", "content": "hello"})
+
+    def test_expiry_clears_paused_result_and_argument_state(self):
+        session = self.session()
+        session.waiting = "approval"
+        session.results = [{"private": "value"}]
+        session.responses = ["private response"]
+        session.arguments = {"path": "pending"}
+        session._expire()
+        self.assertTrue(session.event.is_set())
+        self.assertEqual(session.results, [])
+        self.assertEqual(session.responses, [])
+        self.assertIsNone(session.arguments)
+
+    def test_partial_summary_names_completed_and_remaining_tools(self):
+        session = self.session()
+        session.steps = (SequenceStep("read"), SequenceStep("save"))
+        session.completed = ["read"]
+        session.index = 1
+        summary = session.summary("Save was denied.")
+        self.assertIn("Completed tools: read", summary)
+        self.assertIn("Remaining tools: save", summary)
+        self.assertTrue(session.closed)

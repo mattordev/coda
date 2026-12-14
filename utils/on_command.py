@@ -20,6 +20,11 @@ from ai.mcp.catalog import MCPRuntimeCatalog
 from ai.mcp.conversation import plan_follow_up, focus_is_current, MISSING
 from ai.mcp.web_sources import plan_sources, run_sources, source_seed, MISSING_SOURCE
 from ai.tools.arguments import prepare_arguments
+from ai.tools.validation import MissingArguments
+from ai.tools.composition_session import CompositionSession
+from ai.tools.composition import SequenceStep
+from ai.tools.composition_plan import plan_request
+from ai.tools.execution_budget import BudgetExceeded
 from ai.tools.presentation import prepare_tool_display, prepare_full_tool_output
 from ai.tools.diagnostics import record_tool_failure
 from ai.tools.models import ToolResult
@@ -40,6 +45,7 @@ from runtime.schedule_language import (
 from runtime.action_commands import BackgroundSubmission, action_command
 
 
+_pending_composition = None
 _intent_router = None
 _intent_registry = None
 _mcp_catalog = None
@@ -100,6 +106,7 @@ def _command_registry(commands):
 
 def _schedule_result(plan):
     global _pending_confirmation, _pending_schedule
+    _clear_composition()
     response, confirm, draft = plan
     _pending_confirmation = _LocalConfirmation(confirm, time.monotonic() + 60) if confirm else None
     _pending_schedule = (draft, time.monotonic() + 60) if draft else None
@@ -135,6 +142,7 @@ def start_tools():
 
 def shutdown_tools(*, timeout_seconds=10):
     global _pending_confirmation, _pending_schedule
+    _clear_composition()
     _pending_confirmation = None
     _pending_schedule = None
     _cancel_source_offer()
@@ -147,6 +155,7 @@ def shutdown_tools(*, timeout_seconds=10):
 def cancel_pending_confirmation():
     """A stop phrase cancels approval even when there is no active execution."""
     global _pending_confirmation, _pending_schedule
+    _clear_composition()
     pending = _pending_confirmation
     _pending_confirmation = None
     _pending_schedule = None
@@ -159,7 +168,9 @@ def cancel_pending_confirmation():
 
 
 def reload_config():
-    global _intent_router
+    global _intent_router, _pending_confirmation
+    _clear_composition()
+    _pending_confirmation = None
 
     _cancel_source_offer()
     llm_service.reload_config()
@@ -197,7 +208,7 @@ def _dispatch_intent(
     """Route and dispatch an accepted intent or return None."""
     global _intent_router
     global _intent_registry
-    global _pending_confirmation
+    global _pending_confirmation, _pending_composition
 
     if _intent_router is None:
         raise RuntimeError("Intent router has not been configured.")
@@ -285,6 +296,19 @@ def _dispatch_intent(
             arguments = prepare_arguments(result, message, cancel_event=cancel_event)
             if debug:
                 print(f"[DEBUG - MCP ARGUMENTS] {sanitize_structure(arguments)!r}")
+        except MissingArguments as error:
+            session = CompositionSession()
+            session.requires_optin = False
+            session.original_message = user_message or message
+            session.steps = (SequenceStep(result.intent.name, error.arguments),)
+            session.arguments = deepcopy(error.arguments)
+            session.waiting = "arguments"
+            session.missing = error.fields
+            _pending_composition = session
+            fields = [sanitize_text(str(name))[:80] for name in error.fields[:5]]
+            return CommandResult(handled=True,
+                                 response_text="Please provide these required values: " + ", ".join(fields) + ".",
+                                 open_follow_up=True)
         except Exception:
             return CommandResult(handled=True, response_text="The tool arguments are invalid or incomplete. Please provide the required values.", open_follow_up=True)
         request = result.to_request(user_message or message, arguments=arguments)
@@ -482,6 +506,136 @@ def _execute_source_plan(plan, message, *, cancel_event=None, debug=False):
     return _tool_outcome(request, outcome, cancel_event=cancel_event, debug=debug)
 
 
+def _clear_composition():
+    global _pending_composition
+    if _pending_composition is not None:
+        _pending_composition.close()
+    _pending_composition = None
+
+
+def _composition_reply(session, reason):
+    global _pending_composition, _pending_confirmation
+    response = session.summary(reason)
+    _cancel_source_offer()
+    _pending_composition = None
+    _pending_confirmation = None
+    return CommandResult(True, response_text=response)
+
+
+def _advance_composition(session, commands, debug=False):
+    global _pending_composition
+    while session.index < len(session.steps):
+        try:
+            session.budget.check()
+            def resolve(name):
+                return next((intent for intent in _mcp_catalog.snapshot() if intent.name == name), None)
+            arguments = session.resolve_arguments(resolve)
+            session.budget.begin_step()
+            step = session.steps[session.index]
+            command = step.tool + " " + json.dumps(arguments)
+            reply = _dispatch_intent(command, commands, debug=debug, cancel_event=session.event,
+                                     user_message=session.original_message)
+            if _pending_confirmation is not None:
+                session.waiting = "approval"
+                _pending_composition = session
+                return reply
+            if reply is None:
+                return _composition_reply(session, "The selected tool is unavailable.")
+            stopped = session.observe(reply)
+            if stopped is not None:
+                _pending_composition = None
+                return CommandResult(True, response_text=stopped)
+        except MissingArguments as error:
+            session.waiting = "arguments"
+            session.missing = error.fields
+            _pending_composition = session
+            fields = ", ".join(sanitize_text(str(name))[:80] for name in error.fields[:5])
+            return CommandResult(True, response_text="For the next step, please provide: " + fields + ".",
+                                 open_follow_up=True)
+        except BudgetExceeded as error:
+            return _composition_reply(session, str(error))
+        except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+            return _composition_reply(session, "The next step could not be validated. Nothing was retried.")
+        except Exception:
+            return _composition_reply(session, "The last outcome could not be verified. Nothing was retried.")
+    return _composition_reply(session, session.last_response or "The sequence finished.")
+
+
+def _composition_command(message, commands, debug, cancel_event):
+    global _pending_composition, _pending_confirmation, _pending_schedule
+    session = _pending_composition
+    enabled = os.getenv("CODA_TOOL_COMPOSITION", "0").strip().lower() in ("1", "true", "yes", "on")
+    if session is not None:
+        if not message.strip():
+            return CommandResult(True, response_text="Please provide the requested value, confirm, or cancel.", open_follow_up=True)
+        session.event.parent = cancel_event
+        if session.requires_optin and not enabled:
+            return _composition_reply(session, "Composition was disabled.")
+        answer = message.strip().lower().rstrip(".!?")
+        if answer in ("cancel", "stop", "no", "deny"):
+            return _composition_reply(session, "Sequence cancelled.")
+        try:
+            session.budget.check()
+        except BudgetExceeded as error:
+            return _composition_reply(session, str(error))
+        if session.waiting == "approval" and answer in ("confirm", "yes", "approve"):
+            # Consume the existing exact-request approval once, through its normal path.
+            _pending_composition = None
+            reply = _on_command(message, commands, debug=debug, cancel_event=session.event)
+            try:
+                stopped = session.observe(reply)
+            except (BudgetExceeded, ValueError, TypeError, RecursionError):
+                return _composition_reply(session, "Result retention stopped. Completed effects were not retried.")
+            if stopped is not None:
+                return CommandResult(True, response_text=stopped)
+            return _advance_composition(session, commands, debug)
+        if session.waiting == "arguments" and (
+                message.lower().startswith(("compose ", "mcp.", "schedule ", "run action "))
+                or re.match(r"^(?:what|why|how|when|who|show|list|read|find|search)\b", message, re.I)
+                or _command_registry(commands).get(message.split(maxsplit=1)[0]) is not None):
+            _clear_composition()
+            _pending_confirmation = None
+            session = None
+        if session is not None and session.waiting == "arguments":
+            try:
+                session.supply(message)
+            except ValueError:
+                return CommandResult(True, response_text="Please supply only the requested fields, or say cancel.",
+                                     open_follow_up=True)
+            return _advance_composition(session, commands, debug)
+        # An unrelated request supersedes the sequence and its approval.
+        _clear_composition()
+        _pending_confirmation = None
+    if not message.lower().startswith("compose "):
+        return None
+    if not enabled:
+        return CommandResult(True, response_text="Tool composition is disabled. Enable it in operator configuration first.")
+    if _mcp_catalog is None:
+        return CommandResult(True, response_text="No tool catalogue is configured.")
+    _pending_confirmation = None
+    _pending_schedule = None
+    _cancel_source_offer()
+    session = CompositionSession()
+    session.original_message = message[8:].strip()
+    session.event.parent = cancel_event
+    try:
+        intents = _mcp_catalog.discover(cancel_event=session.event)
+        # Only current operator grants can enter the planning catalogue.
+        allowed = []
+        for intent in intents:
+            parts = intent.name.split(".", 2)
+            if len(parts) == 3:
+                runtime = _mcp_catalog.manager._servers.get(parts[1])
+                if runtime is not None and parts[2] in runtime.definition.allowed_tools:
+                    allowed.append(intent)
+        session.steps = plan_request(message[8:].strip(), allowed, session.budget, session.event)
+        return _advance_composition(session, commands, debug)
+    except (ValueError, BudgetExceeded):
+        return _composition_reply(session, "I could not validate a bounded local plan. Narrow the request and try again.")
+    except Exception:
+        return _composition_reply(session, "Planning failed. No tool step was run.")
+
+
 def on_command(msg, commands, debug=False, cancel_event: Event | None = None):
     """Emit the single finalized response used by every input and speech path."""
     with request_context(cancel_event=cancel_event) as context:
@@ -501,6 +655,9 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
     global _pending_schedule
     schedule_reference = time.time()
     normalized_message = normalize_spoken(msg)
+    composition = _composition_command(normalized_message, commands, debug, cancel_event)
+    if composition is not None:
+        return composition
 
     cancelled_result = _get_cancellation_result(cancel_event, debug)
     if cancelled_result is not None:

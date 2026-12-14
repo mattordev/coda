@@ -5,7 +5,7 @@ import time
 
 from ai.intents.factory import _get_local_classifier_provider
 from ai.intents.local_classifier import _strip_json_fence
-from ai.tools.validation import compile_input_schema, validate_arguments
+from ai.tools.validation import MissingArguments, compile_input_schema, validate_arguments
 from ai.providers.generation import Workload, call_generation
 from ai.providers.workloads import options_for
 from ai.providers.telemetry import ProviderCallResult
@@ -79,6 +79,8 @@ def prepare_arguments(selection, message, *, cancel_event=None):
         arguments = validate_arguments(validator, json.loads(_strip_json_fence(response)))
         outcome = AttemptOutcome.SUCCESS
         return arguments
+    except MissingArguments:
+        raise
     except InterruptedError:
         outcome = AttemptOutcome.CANCELLED
         raise ValueError('Cancelled.') from None

@@ -1,6 +1,7 @@
 """Offline JSON Schema validation for external tool arguments."""
 
 from copy import deepcopy
+from itertools import islice
 from math import isfinite
 
 from jsonschema import Draft202012Validator
@@ -48,6 +49,15 @@ def compile_input_schema(schema: dict[str, object]) -> Validator:
     return validator_type(snapshot, registry=Registry())
 
 
+class MissingArguments(ValueError):
+    """Required root fields are absent; supplied values stay in private host state."""
+
+    def __init__(self, fields, arguments=None):
+        self.fields = tuple(fields)
+        self.arguments = deepcopy(arguments or {})
+        super().__init__("Required tool arguments are missing.")
+
+
 def validate_arguments(
     validator: Validator,
     arguments: dict[str, object] | None,
@@ -60,7 +70,13 @@ def validate_arguments(
         if not _is_json_value(values):
             raise ValueError("Tool arguments must contain JSON values.")
         snapshot = deepcopy(values)
-        validator.validate(snapshot)
+        errors = list(islice(validator.iter_errors(snapshot), 33))
+        if errors:
+            if len(errors) <= 32 and all(error.validator == "required" and not error.path for error in errors):
+                missing = [name for name in validator.schema.get("required", ()) if name not in snapshot]
+                if missing:
+                    raise MissingArguments(missing, snapshot)
+            raise ValueError("Tool arguments do not match the input schema.")
     except (ValidationError, RecursionError) as exc:
         # Validator messages may contain sensitive argument values.
         raise ValueError("Tool arguments do not match the input schema.") from exc

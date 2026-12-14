@@ -493,3 +493,11 @@ CODA is licensed under the GNU AGPLv3. See [LICENCE.md](LICENCE.md).
 Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Copyright (C) 2022-2026 Matthew Roberts (mattordev)
+
+### Tool composition (draft, opt-in)
+
+Dependent MCP requests are under review and default off. See
+[tool composition routing](docs/intent-routing.md#opt-in-dependent-tool-requests)
+and the [operator validation checklist](docs/tool-composition-validation.md).
+No release readiness is implied; current grants and per-step approval remain
+required.

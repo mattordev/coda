@@ -17,6 +17,7 @@ from ai.telemetry.models import (
 
 from .models import IntentResult
 from .registry import IntentRegistry
+from .candidates import shortlist
 
 
 GenerateFunction = Callable[
@@ -278,6 +279,7 @@ class LocalClassifierStrategy:
     ) -> IntentResult:
         """Classify a message against the registered intents."""
         deferred = len(registry.all()) > 16
+        registry = shortlist(message, registry)
         messages = _build_classifier_messages(
             message, registry, defer_schemas=deferred, max_payload_chars=self._max_payload_chars)
         result = self._generate(messages)
