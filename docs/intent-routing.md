@@ -213,9 +213,10 @@ replacement regressions must be run manually after this refinement.
 
 ### Opt-in dependent tool requests
 
-Set `CODA_TOOL_COMPOSITION=1` in the launch environment to enable explicit
-`compose <request>` commands through the existing manual/voice/headless entry
-point. Default is disabled. Existing commands and scheduling remain available.
+Set `CODA_TOOL_COMPOSITION=1` in the launch environment to enable natural multi-step requests through the existing intent router and
+manual/voice/headless entry point. The host advertises `tool_sequence` to the local
+classifier for dependent requests such as find/read/summarise and research/save.
+Users do not need to say an internal command. Default is disabled. Existing commands and scheduling remain available.
 The local planner receives names and short descriptions, not every tool schema.
 A deterministic lexical shortlist limits large catalogues to 32 relevant tools;
 ambiguous cutoff ties ask the operator to narrow the request rather than silently

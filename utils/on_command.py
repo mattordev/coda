@@ -23,7 +23,8 @@ from ai.tools.arguments import prepare_arguments
 from ai.tools.validation import MissingArguments
 from ai.tools.composition_session import CompositionSession
 from ai.tools.composition import SequenceStep
-from ai.tools.composition_plan import plan_request
+from ai.intents.models import Intent
+from ai.tools.composition_plan import PlanningError, plan_request
 from ai.tools.execution_budget import BudgetExceeded
 from ai.tools.presentation import prepare_tool_display, prepare_full_tool_output
 from ai.tools.diagnostics import record_tool_failure
@@ -98,6 +99,11 @@ def _local_result(response, *, open_follow_up=False):
 
 def _command_registry(commands):
     registry = create_command_registry(commands)
+    if os.getenv("CODA_TOOL_COMPOSITION", "0").strip().lower() in ("1", "true", "yes", "on"):
+        registry.register(Intent(
+            "tool_sequence", "Complete a request needing dependent tools: find then read and summarise a file, "
+            "research then save an answer, or perform multiple ordered actions. "
+            "Not single-tool requests, discussion, scheduling or arbitrary programs."))
     schedule = scheduling_intent()
     if schedule is not None:
         registry.register(schedule)
@@ -280,6 +286,9 @@ def _dispatch_intent(
         if message.lower().startswith("mcp."):
             return CommandResult(handled=True, response_text="That MCP tool is unavailable. Check its configuration and discovery status.")
         return None
+
+    if result.intent.name == "tool_sequence":
+        return _composition_command("compose " + (user_message or message), commands, debug, cancel_event)
 
     if result.intent.name == SCHEDULE_INTENT:
         try:
@@ -515,7 +524,9 @@ def _clear_composition():
 
 def _composition_reply(session, reason):
     global _pending_composition, _pending_confirmation
-    response = session.summary(reason)
+    response = session.summary(reason) if session.steps else "No tool steps ran. " + reason
+    if not session.steps:
+        session.close()
     _cancel_source_offer()
     _pending_composition = None
     _pending_confirmation = None
@@ -630,8 +641,10 @@ def _composition_command(message, commands, debug, cancel_event):
                     allowed.append(intent)
         session.steps = plan_request(message[8:].strip(), allowed, session.budget, session.event)
         return _advance_composition(session, commands, debug)
+    except PlanningError as error:
+        return _composition_reply(session, str(error))
     except (ValueError, BudgetExceeded):
-        return _composition_reply(session, "I could not validate a bounded local plan. Narrow the request and try again.")
+        return _composition_reply(session, "I could not validate a bounded local plan. Specify the target file or folder and ordered actions.")
     except Exception:
         return _composition_reply(session, "Planning failed. No tool step was run.")
 

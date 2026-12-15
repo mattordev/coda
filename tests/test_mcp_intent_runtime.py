@@ -94,6 +94,25 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         self.addCleanup(runtime.shutdown_tools)
         return manager
 
+    def test_natural_language_routes_to_sequence_without_compose_prefix(self):
+        from ai.tools.composition import SequenceStep, ResultBinding
+        steps = (SequenceStep("mcp.test.echo", {"message": "hello"}),
+                 SequenceStep("mcp.test.echo", bindings={"message": ResultBinding(0, ("structuredContent", "message"))}))
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}):
+            self.configure()
+            self.generate.return_value = (json.dumps({"intent": "tool_sequence", "confidence": 1}), None)
+            with patch.object(runtime, "plan_request", return_value=steps) as planner:
+                reply = runtime.on_command("echo hello and then repeat the result", {})
+            self.assertEqual(planner.call_args.args[0], "echo hello and then repeat the result")
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("Completed 2 of 2", reply.response_text)
+        self.fallback.assert_not_called()
+
+    def test_natural_composition_intent_is_absent_when_operator_disables_it(self):
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "0"}):
+            self.configure()
+            self.assertIsNone(runtime._command_registry({}).get("tool_sequence"))
+
     def test_composition_dispatches_dependent_calls_through_runtime(self):
         from ai.tools.composition import SequenceStep, ResultBinding
         self.configure()

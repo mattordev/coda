@@ -51,7 +51,9 @@ In a disposable launch environment enable `CODA_TOOL_COMPOSITION=1`, configure a
 local provider and only intended fixture tool grants. Do not edit private config
 or grant broad filesystem access merely to make a test pass.
 
-1. Ask `compose find the fixture report, read it, then summarise it`. Inspect the
+1. First create or identify a harmless report inside a configured disposable filesystem export.
+   Use its real filename and export/folder alias; ?fixture report? is not an installed file.
+   Ask `Find my report in the configured test folder, read it, then summarise it`. Inspect the
    actual plan/dispatch evidence and fetched result; an invented or unsupported
    result path must stop with clarification rather than fabricate success.
 2. Ask a research/read/save request with an explicit disposable destination.
@@ -76,7 +78,7 @@ infrastructure is pending evidence, not a passing or silently removed check.
 
 ## Known boundaries requiring sign-off
 
-Only explicit `compose` requests are intercepted. Plans use granted MCP tools;
+Natural multi-step requests enter via the `tool_sequence` intent; no special spoken prefix is required. The old compose prefix remains a compatibility shortcut. Plans use granted MCP tools;
 no arbitrary executable, scheduling plan, agent delegation or recurrence is
 added. Large catalogues use lexical shortlisting, not semantic embeddings. The
 planner has no access to prior tool result text; bindings use explicit validated
