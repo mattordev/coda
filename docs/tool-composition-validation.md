@@ -6,16 +6,24 @@ release separately. Composition defaults off (`CODA_TOOL_COMPOSITION=0`).
 
 ## Evidence ledger
 
-- Operator previously reported the initial catalogue/classifier/bundle groups
-  passed, with one unspecified skip. That evidence predates the latest runtime
-  integration and does not establish that the current tree passes.
-- The agent stopped its earlier full suite without a result, then stopped running
-  tests at the operator's request. No subsequent test pass is claimed.
-- New unit, mock-transport integration and real-stdio integration tests are
-  prepared, not executed. Live-model planning, microphone feedback, Windows/Linux
-  Python matrices and complete regression evidence remain pending.
-- Automatic CI is intentionally skipped on the draft commits. Do not interpret
-  absent checks as passing checks.
+- Automated code validation at commit `f7876fc`: the full local Windows suite
+  passed 1,520 tests in 401.730 seconds with 20 platform/privilege skips.
+- Manually dispatched CI passed on Windows/Ubuntu Python 3.11/3.12
+  ([test matrix](https://github.com/mattordev/coda/actions/runs/49552816832)),
+  [optional browser checks](https://github.com/mattordev/coda/actions/runs/49552822213)
+  and [lint](https://github.com/mattordev/coda/actions/runs/49552827861).
+- The first full run found one assertion expecting the former generic missing-
+  arguments error. The revised test explicitly checks the missing-field signal,
+  single provider call and no replay; the corrected full suite passed.
+- Mocked dispatch and disposable real-stdio evidence are automated tests, not
+  live-model or acoustic proof. The operator's initial live planner attempt
+  failed before any tool step. Natural-language routing was then added and
+  validated with integration fixtures; fresh live-model acceptance is pending.
+- The operator subsequently authorized agent-run tests. Earlier stopped runs and
+  pre-integration catalogue results are historical, not latest-head evidence.
+- Skip-CI commit markers remain; the passing CI runs were dispatched explicitly
+  at the validated code revision. Later documentation-only evidence updates do
+  not change that code. No merge, promotion, tag or release has occurred.
 
 ## Manual automated checks
 
