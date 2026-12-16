@@ -515,6 +515,12 @@ def _execute_source_plan(plan, message, *, cancel_event=None, debug=False):
     return _tool_outcome(request, outcome, cancel_event=cancel_event, debug=debug)
 
 
+def has_pending_argument_clarification():
+    session = _pending_composition
+    return (session is not None and session.waiting == "arguments"
+            and not session.closed and not session.event.is_set())
+
+
 def _clear_composition():
     global _pending_composition
     if _pending_composition is not None:
@@ -561,7 +567,9 @@ def _advance_composition(session, commands, debug=False):
             session.missing = error.fields
             _pending_composition = session
             fields = ", ".join(sanitize_text(str(name))[:80] for name in error.fields[:5])
-            return CommandResult(True, response_text="For the next step, please provide: " + fields + ".",
+            return CommandResult(True, response_text="For " + session.steps[session.index].tool.rsplit(".", 1)[-1].replace("_", " ")
+                                 + ", please provide: " + fields + "."
+                                 + (" You can describe the location naturally or give its full path." if "path" in error.fields else ""),
                                  open_follow_up=True)
         except BudgetExceeded as error:
             return _composition_reply(session, str(error))

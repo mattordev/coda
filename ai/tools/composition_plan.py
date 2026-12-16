@@ -80,4 +80,26 @@ def plan_request(message, intents, budget, cancel_event):
     budget.check()
     if error or not response:
         raise PlanningError("The local planner could not produce a plan.")
-    return parse_plan(response, {intent.name for intent in intents}, budget.limits.max_steps - budget.steps)
+    selected = parse_plan(response, {intent.name for intent in intents}, budget.limits.max_steps - budget.steps)
+    names = {step.tool for step in selected}
+    schemas = [{"name": intent.name, "input_schema": intent.input_schema}
+               for intent in intents if intent.name in names and intent.input_schema is not None]
+    if schemas:
+        # The first pass selects identities from light metadata. Only those
+        # tools' actual schemas may shape the final arguments.
+        budget.begin_step()
+        detail = json.dumps({"request": message, "selected_tools": schemas})
+        if len(detail) > 24000:
+            raise PlanningError("Selected tool schemas exceed the planning budget.")
+        response, error = call_generation(generate, [
+            {"role": "system", "content": instructions +
+             " Build the final plan using only selected_tools and their exact input property names. "
+             "Do not invent root/depth parameters. Do not add a duplicate read just to summarise. "
+             "Natural folder references can be supplied as path strings; the host resolves them."},
+            {"role": "user", "content": detail}], cancel_event=cancel_event,
+            options=replace(options_for(Workload.EXTRACTION), json_output=True))
+        budget.check()
+        if error or not response:
+            raise PlanningError("The local planner could not prepare schema-grounded arguments.")
+        return parse_plan(response, names, budget.limits.max_steps - budget.steps)
+    return selected

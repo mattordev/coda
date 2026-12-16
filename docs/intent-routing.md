@@ -262,3 +262,18 @@ response as text (for example, save a researched summary). Other paths address
 actual tool result fields. A deadline clears retained paused arguments/results
 and prevents approval resumption. Single-field clarification treats obvious new
 commands as superseding requests rather than using them as argument values.
+
+### Natural filesystem locations
+
+Pending argument replies accept plain folder descriptions (for example, "in the
+live validation folder"), an absolute path, or requested-fields JSON. Manual input
+preserves a reply verbatim instead of interpreting a wakeword inside a pathname.
+Clarification identifies the selected tool. Bundled read/list/search tools resolve
+relative names within current configured workspaces; spoken spaces can match
+hyphens/underscores only when there is exactly one accessible match. Desktop,
+Documents and Downloads aliases require an existing configured grant and never
+expand filesystem permissions. Ambiguous, blocked and linked locations are refused.
+
+Planning selects identities from metadata first, then receives actual input
+schemas for only the selected tools to produce the final argument plan. Both
+model calls count toward the existing shared step/time budget.

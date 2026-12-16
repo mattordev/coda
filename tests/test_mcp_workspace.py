@@ -49,6 +49,27 @@ class WorkspaceFixture(unittest.TestCase):
 
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_named_desktop_requires_current_grant_and_uses_configured_location(self):
+        desktop = self.root / 'Desktop'
+        desktop.mkdir()
+        self.configure(workspace_roots=[str(desktop)])
+        self.assertEqual(self.resolve('my desktop', 'search_files'), str(desktop))
+        self.configure(allowed_roots=[str(self.root / 'elsewhere')], workspace_roots=[str(desktop)])
+        self.rejected('permission_denied', 'my desktop', 'search_files')
+
+    def test_spoken_folder_reference_resolves_for_search_and_read(self):
+        folder = self.root / 'live-validation'
+        folder.mkdir()
+        report = folder / 'coda-validation-report.txt'
+        report.touch()
+        self.assertEqual(self.resolve('in the live validation folder', 'search_files'), str(folder))
+        self.assertEqual(self.resolve('live validation/coda validation report'), str(report))
+
+    def test_spoken_folder_collision_requires_disambiguation(self):
+        (self.root / 'live-validation').mkdir()
+        (self.root / 'live_validation').mkdir()
+        self.rejected('workspace_ambiguous', 'the live validation folder', 'search_files')
+
     def test_default_permissions_file_is_relative_to_bundle_not_process_directory(self):
         (self.root / 'README.md').touch()
         (self.base / 'filesystem.config.json').write_bytes(self.config.read_bytes())

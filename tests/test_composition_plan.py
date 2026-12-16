@@ -46,3 +46,20 @@ class CompositionPlanTests(unittest.TestCase):
         generate.assert_called_once()
         self.assertTrue(generate.call_args.kwargs['options'].json_output)
         self.assertFalse(generate.call_args.kwargs['options'].thinking)
+
+    def test_selected_schema_is_supplied_before_final_argument_plan(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ai.tools.composition_plan import plan_request
+        from ai.tools.execution_budget import ExecutionBudget
+        generate = Mock(return_value=('{"steps":[{"tool":"search","arguments":{"path":"the live validation folder"}}]}', None))
+        intent = Intent('search', 'Search', input_schema={"type":"object","properties":{"path":{"type":"string"}}})
+        with patch('ai.tools.composition_plan._get_local_classifier_provider', return_value=(
+                'llamacpp', SimpleNamespace(generate_with_metadata=generate))):
+            steps = plan_request('find the report', [intent], ExecutionBudget(), None)
+        self.assertEqual(generate.call_count, 2)
+        first = json.loads(generate.call_args_list[0].args[0][1]['content'])
+        second = json.loads(generate.call_args_list[1].args[0][1]['content'])
+        self.assertNotIn('input_schema', first['tools'][0])
+        self.assertEqual(second['selected_tools'][0]['input_schema'], intent.input_schema)
+        self.assertEqual(steps[0].arguments['path'], 'the live validation folder')

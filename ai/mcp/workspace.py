@@ -8,6 +8,7 @@ from copy import deepcopy
 from fnmatch import fnmatchcase
 import json
 import os
+import re
 from pathlib import Path, PureWindowsPath
 
 from ai.mcp import bundled
@@ -109,7 +110,7 @@ def _relative_parts(reference, tool):
     windows = PureWindowsPath(reference)
     if windows.drive or windows.root or any(char in reference for char in ':*?[]'):
         _fail('workspace_unsafe', 'That file reference is not a safe relative path. Please provide an absolute path.')
-    if reference == '.' and tool == 'list_directory':
+    if reference == '.' and tool in ('list_directory', 'search_files', 'search_content'):
         return ()
     parts = reference.replace('\\', '/').split('/')
     if any(part in ('', '.', '..') or part.endswith((' ', '.')) or PureWindowsPath(part).is_reserved() for part in parts):
@@ -118,22 +119,41 @@ def _relative_parts(reference, tool):
 
 
 def _matches(name, requested, tool):
-    if name.casefold() == requested.casefold():
+    def spoken(value):
+        return re.sub(r"[\s_-]+", "", value.casefold())
+    if name.casefold() == requested.casefold() or spoken(name) == spoken(requested):
         return True
     return (tool == 'read_file' and '.' not in requested and Path(name).suffix.casefold() in EXTENSIONS
-            and Path(name).stem.casefold() == requested.casefold())
+            and spoken(Path(name).stem) == spoken(requested))
 
 
 def resolve_arguments(definition, tool, arguments, *, cancel_event=None):
     """Resolve only known bundled read tools; leave absolute/other tools intact."""
-    if getattr(definition, 'bundled_server', None) != 'filesystem' or tool not in ('read_file', 'list_directory'):
+    if getattr(definition, 'bundled_server', None) != 'filesystem' or tool not in ('read_file', 'list_directory', 'search_files', 'search_content'):
         return arguments
     reference = arguments.get('path')
     if not isinstance(reference, str) or Path(reference).is_absolute():
         return arguments
+    reference = re.sub(r"^(?:in|under|inside)\s+", "", reference, flags=re.I)
+    reference = re.sub(r"^(?:the|my)\s+", "", reference, flags=re.I)
+    reference = re.sub(r"\s+(?:folder|directory)$", "", reference, flags=re.I)
     _cancelled(cancel_event)
     parts = _relative_parts(reference, tool)
     roots, allowed, blocked = _configuration(definition)
+    named = {"desktop": "Desktop", "documents": "Documents", "downloads": "Downloads"}
+    if reference.casefold() in named and tool != 'read_file':
+        label = named[reference.casefold()]
+        configured = [root for root in roots if root.name.casefold() == label.casefold()]
+        candidate = configured[0] if len(configured) == 1 else Path.home() / label
+        if len(configured) > 1:
+            _fail('workspace_ambiguous', 'More than one configured folder has that name. Please specify which one.')
+        if not _ordinary_path(candidate) or not _authorized(candidate, allowed, blocked):
+            _fail('permission_denied', 'That named folder is outside the permitted filesystem locations. Configure its grant first.')
+        if not candidate.is_dir():
+            _fail('workspace_not_found', 'That named folder is unavailable. Configure its actual workspace location.')
+        prepared = deepcopy(arguments)
+        prepared['path'] = str(candidate.resolve())
+        return prepared
     if not roots:
         _fail('workspace_required', 'No filesystem workspace is configured. Set read.workspace_roots or provide an absolute path.')
     matches = set()
@@ -144,7 +164,29 @@ def resolve_arguments(definition, tool, arguments, *, cancel_event=None):
                 _fail('workspace_unsafe', 'A configured workspace is linked, blocked or outside allowed roots. Check filesystem configuration.')
             if not root.is_dir():
                 _fail('workspace_not_found', 'A configured workspace is unavailable. Check filesystem configuration.')
-            parent = root.joinpath(*parts[:-1]) if parts else root
+            parent = root
+            for component in parts[:-1]:
+                if not parent.is_dir():
+                    break
+                literal = parent / component
+                if not _ordinary_path(literal) or not _authorized(literal, allowed, blocked):
+                    _fail('workspace_unsafe', 'That relative directory is linked, blocked or outside allowed roots.')
+                candidates = []
+                with os.scandir(parent) as entries:
+                    for count, entry in enumerate(entries, start=1):
+                        _cancelled(cancel_event)
+                        if count > MAX_ENTRIES:
+                            _fail('workspace_limit', 'That directory exceeds the file-resolution limit.')
+                        if _matches(entry.name, component, 'list_directory'):
+                            candidate = parent / entry.name
+                            if _ordinary_path(candidate) and _authorized(candidate, allowed, blocked) and candidate.is_dir():
+                                candidates.append(candidate)
+                if len(candidates) > 1:
+                    _fail('workspace_ambiguous', 'Specify a unique folder inside the configured workspace.')
+                if not candidates:
+                    parent = literal
+                    break
+                parent = candidates[0]
             if not _ordinary_path(parent) or not _authorized(parent, allowed, blocked):
                 _fail('workspace_unsafe', 'That relative directory is linked, blocked or outside allowed roots. Please provide an authorized path.')
             if not parent.resolve().is_relative_to(root.resolve()):
