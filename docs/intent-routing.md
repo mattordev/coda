@@ -287,3 +287,9 @@ Composition refuses to read from an empty, ambiguous or partial file-search
 result and explains that the name or folder must be narrowed, rather than
 blindly binding the first result or inventing a pathname. This is bounded name
 matching, not an unrestricted semantic search of file contents.
+
+Dependent research/save requests are routed through intent selection before the
+single-purpose research/source handler. Research/save plans must bind saved
+content to an observed source result; a one-step invented save is rejected.
+Intermediate summary questions exclude the later save instruction. The host
+owns that action and its separate approval.

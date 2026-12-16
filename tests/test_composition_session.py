@@ -98,3 +98,15 @@ class CompositionSessionTests(unittest.TestCase):
         outcome = ToolResult(True, {'structuredContent': {'kind': 'directory_listing', 'entries': []}, 'path': str(Path.cwd())})
         with self.assertRaises(ValueError):
             _listing_binding_data(outcome, 'read a file')
+
+    def test_intermediate_summary_does_not_receive_future_save_instruction(self):
+        session = self.session()
+        session.original_message = 'Research trial results and save a summary to private-destination.txt'
+        session.steps = (SequenceStep('research'), SequenceStep('save', bindings={
+            'content': ResultBinding(0, ('$response',))}))
+        question = session.interpretation_question()
+        self.assertIn('Research trial results', question)
+        self.assertNotIn('private-destination.txt', question)
+        self.assertNotIn('save a summary', question)
+        session.index = 1
+        self.assertEqual(session.interpretation_question(), session.original_message)

@@ -1,5 +1,6 @@
 """Bounded local-only plans; external observations never select tool identities."""
 import json
+import re
 from dataclasses import replace
 from ai.intents.factory import _get_local_classifier_provider
 from ai.intents.registry import IntentRegistry
@@ -43,6 +44,21 @@ def parse_plan(text, names, max_steps):
             bindings[name] = ResultBinding(source["step"], tuple(source["path"]))
         steps.append(SequenceStep(row["tool"], row.get("arguments", {}), bindings))
     return tuple(steps)
+
+
+def validate_requested_workflow(message, steps):
+    """A research/save request must not degrade into saving invented text."""
+    if re.search(r"\bresearch\b.*\b(?:and|then)\b.*\b(?:save|write)\b", message, re.I):
+        writes = [(index, step) for index, step in enumerate(steps)
+                  if step.tool.rsplit('.', 1)[-1] in ('create_file', 'append_file', 'edit_file', 'save', 'write')]
+        if not writes:
+            raise PlanningError("The plan has no save step for the requested research result.")
+        for index, step in writes:
+            content = [binding for name, binding in step.bindings.items()
+                       if name in ('content', 'text', 'new_text', 'body')]
+            if index == 0 or not content or any(binding.step >= index for binding in content):
+                raise PlanningError("Research must produce an observed result before its summary can be saved. No tool steps ran.")
+    return steps
 
 
 def plan_request(message, intents, budget, cancel_event):
@@ -127,4 +143,4 @@ def plan_request(message, intents, budget, cancel_event):
     budget.check()
     if error or not response:
         raise PlanningError("The local planner could not prepare schema-grounded arguments.")
-    return parse_plan(response, names, max_steps)
+    return validate_requested_workflow(message, parse_plan(response, names, max_steps))

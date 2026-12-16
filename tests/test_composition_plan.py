@@ -84,3 +84,13 @@ class CompositionPlanTests(unittest.TestCase):
                  "bindings": {"path": {"step": 0, "path": ["$file"]}}}]}
         with self.assertRaisesRegex(ValueError, 'Invalid result binding'):
             parse_plan(json.dumps(value), {'search', 'read'}, 4)
+
+    def test_research_save_cannot_degrade_to_writing_invented_content(self):
+        from ai.tools.composition_plan import validate_requested_workflow
+        from ai.tools.composition import SequenceStep, ResultBinding
+        with self.assertRaises(ValueError):
+            validate_requested_workflow('Research a trial and save a summary', (
+                SequenceStep('mcp.files.create_file', {'path': '/summary.txt', 'content': 'Invented result'}),))
+        steps = (SequenceStep('mcp.research.lookup'), SequenceStep('mcp.files.create_file',
+                 {'path': '/summary.txt'}, {'content': ResultBinding(0, ('$response',))}))
+        self.assertEqual(validate_requested_workflow('Research a trial and save a summary', steps), steps)

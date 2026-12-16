@@ -94,6 +94,18 @@ class MCPIntentRuntimeTests(unittest.TestCase):
         self.addCleanup(runtime.shutdown_tools)
         return manager
 
+    def test_research_and_save_reaches_sequence_intent_before_web_handler(self):
+        from ai.tools.composition import SequenceStep
+        with patch.dict(os.environ, {"CODA_TOOL_COMPOSITION": "1"}):
+            self.configure()
+            self.generate.return_value = (json.dumps({"intent": "tool_sequence", "confidence": 1}), None)
+            with patch.object(runtime, "plan_request", return_value=(SequenceStep("mcp.test.echo", {"message": "hello"}),)), \
+                    patch.object(runtime, "_web_sources_reply") as single_research:
+                reply = runtime.on_command("Research the trial and save a summary", {})
+            single_research.assert_not_called()
+        self.assertIn("Completed 1 of 1", reply.response_text)
+        self.assertEqual(len(self.calls), 1)
+
     def test_natural_language_routes_to_sequence_without_compose_prefix(self):
         from ai.tools.composition import SequenceStep, ResultBinding
         steps = (SequenceStep("mcp.test.echo", {"message": "hello"}),

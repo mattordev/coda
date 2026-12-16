@@ -112,6 +112,17 @@ class CompositionSession:
         self.close()
         return text
 
+    def interpretation_question(self):
+        # An intermediate summary is content for a later host action, not a
+        # request for the interpretation-only model to perform that action.
+        consumed = any(binding.step == self.index and binding.path == ("$response",)
+                       for step in self.steps[self.index + 1:] for binding in step.bindings.values())
+        if consumed:
+            subject = re.split(r"\b(?:and\s+(?:then\s+)?|then\s+)(?:save|write|create|append)\b",
+                               self.original_message, maxsplit=1, flags=re.I)[0].strip(' ,.')
+            return "Summarise the returned observations for this question: " + subject + ". Return factual summary content only."
+        return self.original_message
+
     def resolve_arguments(self, resolve):
         self.budget.check()
         step = self.steps[self.index]

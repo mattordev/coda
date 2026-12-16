@@ -144,3 +144,36 @@ fixed plan and local summary passes; two additional fully local-model-planned
 search/read/summary replays pass. All use a temporary in-memory manager granting
 only list/search/read. This is text/model/server evidence, not new audible
 playback acceptance, comprehensive reliability or final release sign-off.
+
+
+## Final operator acceptance and research/save audit
+
+On 16 December the operator confirmed the directory-plan correction fixed their
+live voice workflow and requested merge/release readiness and board cleanup.
+That accepts the find/read/summarise playback increment; it does not publish a
+release or make unobserved scenarios pass.
+
+The release audit found research/save requests were intercepted by the older
+single-purpose web handler. Dependent requests now reach intent routing first,
+while deterministic native commands retain precedence. A research/save plan must
+include an actual source step and bind saved content to an observed prior result;
+it cannot degrade into saving invented text when research is unavailable.
+Intermediate interpretation receives the research question separately from the
+later save instruction, so the summary model does not falsely refuse an action
+the host will execute.
+
+`tests/test_composition_research_save.py` exercises actual disposable stdio
+research and filesystem servers, with no model/network dependency in its normal
+unit run. Its explicit `--live` mode uses the configured local model. The live
+audit produced a factual 455-byte source-bound summary, verified no file existed
+before approval, verified one actual save, and verified repeated confirmation
+did not replay it. All files/grants were temporary and removed on cleanup.
+This is controlled-source research/save evidence, not a public-web research
+benchmark or new acoustic save test. A fixture-startup failure during audit was
+excluded from successful research evidence; its bare dict output annotation was
+corrected before the accepted run.
+
+Final whole-suite/platform check results and the exact reviewed code commit are
+recorded on PR #331 and #276. Version metadata remains 1.5.8 until release
+preparation under #278. Merge, promotion, tagging and publication remain separate
+operator decisions; unfinished reliability #321/#318 is not silently closed.

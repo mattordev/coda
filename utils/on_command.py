@@ -551,7 +551,7 @@ def _advance_composition(session, commands, debug=False):
             step = session.steps[session.index]
             command = step.tool + " " + json.dumps(arguments)
             reply = _dispatch_intent(command, commands, debug=debug, cancel_event=session.event,
-                                     user_message=session.original_message)
+                                     user_message=session.interpretation_question())
             if _pending_confirmation is not None:
                 session.waiting = "approval"
                 _pending_composition = session
@@ -794,6 +794,17 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
         ExactMatchStrategy(), ExampleMatchStrategy(), CommandPrefixStrategy(),
     )).route(normalized_message)
     native_selected = native_match is not None and native_match.matched and native_match.intent.source == 'native'
+    compound = (not native_selected and not normalized_message.lower().startswith("mcp.")
+                and os.getenv("CODA_TOOL_COMPOSITION", "0").strip().lower() in ("1", "true", "yes", "on")
+                and re.search(r"\b(?:and\s+(?:then\s+)?|then\s+)(?:save|write|read|summari[sz]e|create|append|copy|move)\b",
+                              normalized_message, re.I))
+    if compound:
+        # A single-purpose contextual handler must not swallow the second
+        # requested action (for example research followed by an approved save).
+        reply = _dispatch_intent(normalized_message, commands, debug=debug, cancel_event=cancel_event,
+                                 schedule_reference=schedule_reference)
+        return reply or CommandResult(True, response_text="Please clarify the ordered actions you want me to perform.",
+                                      open_follow_up=True)
     source_reply = None if native_selected else _web_sources_reply(normalized_message, cancel_event=cancel_event, debug=debug)
     if source_reply is not None:
         return source_reply
