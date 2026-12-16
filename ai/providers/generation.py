@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 import inspect
+from copy import deepcopy
 from threading import Event
 from typing import Callable
 from ai.providers.answer_text import AnswerTextGuard, UnsupportedToolOutput
@@ -28,8 +29,18 @@ class GenerationOptions:
     thinking: bool | None = None
     max_tokens: int | None = None
     on_visible_text: Callable[[str], None] | None = None
+    json_output: bool = False
+    response_schema: dict | None = None
 
     def __post_init__(self):
+        if self.response_schema is not None:
+            if not isinstance(self.response_schema, dict):
+                raise ValueError("response_schema must be an object schema or None.")
+            from ai.tools.validation import compile_input_schema
+            compile_input_schema(self.response_schema)
+            object.__setattr__(self, "response_schema", deepcopy(self.response_schema))
+        if not isinstance(self.json_output, bool):
+            raise ValueError("json_output must be a boolean.")
         if self.on_visible_text is not None and not callable(self.on_visible_text):
             raise ValueError("on_visible_text must be callable or None.")
         if not isinstance(self.workload, Workload):

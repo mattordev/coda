@@ -47,6 +47,15 @@ class FilesystemSearchTests(unittest.TestCase):
         return [Path(match["path"]).relative_to(self.root).as_posix()
                 for match in result.structured_content["matches"]]
 
+    def test_natural_names_use_observed_words_and_keep_all_plausible_matches(self):
+        (self.root / 'coda-validation-report.txt').touch()
+        (self.root / 'CODA_Validation_Report.md').touch()
+        (self.root / 'unrelated-report.txt').touch()
+        self.assertEqual(len(self.paths(self.result('*Coda Validation Report*', natural_name=True))), 2)
+        self.assertEqual(len(self.paths(self.result('report validation coda', natural_name=True))), 2)
+        self.assertEqual(self.paths(self.result('*Coda Validation Report*')), [])
+        self.assertEqual(self.paths(self.result('nonexistent report', natural_name=True)), [])
+
     def test_globs_exact_names_case_and_recursive_order_are_deterministic(self):
         (self.root / "b.md").touch()
         (self.root / "A.MD").touch()

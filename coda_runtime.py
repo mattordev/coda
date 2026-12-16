@@ -167,6 +167,20 @@ def _strip_text_before_wakeword(message, wakeword_list):
     return message[first_match.end():].strip(" ,.!?-")
 
 
+def _manual_message_for_dispatch(message, wakeword_list):
+    """Clarification data must not be split at a wakeword inside a path."""
+    if command.has_pending_argument_clarification():
+        # Only remove an explicit leading address, never tokens inside JSON/data.
+        for word in wakeword_list:
+            match = re.match(r"^" + re.escape(word) + r"\b[,\s]+", message, re.I)
+            if match:
+                return message[match.end():].strip()
+        return message.strip()
+    if not _has_wakeword(message, wakeword_list):
+        return None
+    return _strip_text_before_wakeword(message, wakeword_list)
+
+
 # sets up microphone configuration based on cli args, also handles --list-mics which prints the available microphones and exits
 def _apply_cli_microphone_flags():
     mic_name_arg = _get_flag_value("--mic")
@@ -939,14 +953,10 @@ def _run_runtime(skip_update_check=False):
                 start_voice_thread()
                 continue
 
-            if not _has_wakeword(manual_message, wakewords):
+            command_message = _manual_message_for_dispatch(manual_message, wakewords)
+            if command_message is None:
                 print("[MANUAL] Wakeword not detected. Prefix your request with a wakeword.")
                 continue
-
-            command_message = _strip_text_before_wakeword(
-                manual_message,
-                wakewords,
-            )
 
             if not command_message:
                 print("[MANUAL] Wakeword detected without follow-up text.")

@@ -74,7 +74,7 @@ class ArgumentWorkloadTests(unittest.TestCase):
         self.assertEqual(called, [None])
 
     def test_truncated_valid_json_invalid_schema_and_provider_typeerror_never_replay(self):
-        for result in (('{"text":"looks complete"}', OUTPUT_LIMIT_ERROR), ('{', None), ('{}', None),
+        for result in (('{"text":"looks complete"}', OUTPUT_LIMIT_ERROR), ('{', None),
                        ('{"text":7}', None), (None, 'private provider error')):
             with self.subTest(result=result):
                 self.generate.reset_mock()
@@ -88,6 +88,16 @@ class ArgumentWorkloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             arguments.prepare_arguments(self.selection, 'Save note')
         self.assertEqual(self.generate.call_count, 1)
+
+    def test_missing_required_values_clarify_without_replaying_provider(self):
+        from ai.tools.validation import MissingArguments
+        self.generate.return_value = ('{}', None)
+        with self.assertRaises(MissingArguments) as missing:
+            arguments.prepare_arguments(self.selection, 'Save note')
+        self.assertEqual(missing.exception.fields, ('text',))
+        self.assertEqual(missing.exception.arguments, {})
+        self.assertEqual(self.generate.call_count, 1)
+        self.assertEqual(self.records[-1].outcome, AttemptOutcome.FAILURE)
 
     def test_cancellation_before_and_after_generation_never_returns_arguments(self):
         cancel = Event()
