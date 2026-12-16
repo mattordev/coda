@@ -796,7 +796,7 @@ def _on_command(msg, commands, debug=False, cancel_event: Event | None = None):
     native_selected = native_match is not None and native_match.matched and native_match.intent.source == 'native'
     compound = (not native_selected and not normalized_message.lower().startswith("mcp.")
                 and os.getenv("CODA_TOOL_COMPOSITION", "0").strip().lower() in ("1", "true", "yes", "on")
-                and re.search(r"\b(?:and\s+(?:then\s+)?|then\s+)(?:save|write|read|summari[sz]e|create|append|copy|move)\b",
+                and re.search(r"\b(?:and\s+(?:then\s+)?|then\s+)(?:save|write|create|append|copy|move)\b",
                               normalized_message, re.I))
     if compound:
         # A single-purpose contextual handler must not swallow the second

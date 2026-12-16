@@ -537,7 +537,7 @@ class SourceConversationTests(unittest.TestCase):
 
     def test_spoken_search_wrapper_reads_selected_source_without_llm_fallback(self):
         runtime.run('mcp.search.search_web {"query":"parser"}', {})
-        with patch.object(runtime, 'route_request') as conversational:
+        with patch.dict(os.environ, {'CODA_TOOL_COMPOSITION': '1'}), patch.object(runtime, 'route_request') as conversational:
             result = runtime.run('Um, use the search result about AI in 2026 and summarize the first source.', {})
         conversational.assert_not_called()
         self.assertTrue(result.tool_result.success)
