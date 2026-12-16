@@ -472,7 +472,19 @@ def _search_policy(config, root):
     check_if_path_is_blocked(current, str(root))
 
 
-def _search_tree(root, pattern, config, max_depth, max_entries, max_results):
+def _filename_matches(name, pattern, natural_name=False):
+    if fnmatchcase(name.casefold(), pattern.casefold()):
+        return True
+    if not natural_name or any(char in pattern for char in '[]?'):
+        return False
+    requested = re.findall(r"[^\W_]+", pattern.casefold())
+    observed = re.findall(r"[^\W_]+", name.casefold())
+    # Compare actual observed names, including optional extensions and reordered
+    # words. All plausible matches remain visible; callers must disambiguate.
+    return bool(requested) and set(requested).issubset(set(observed))
+
+
+def _search_tree(root, pattern, config, max_depth, max_entries, max_results, natural_name=False):
     """Breadth-first traversal sorts only completely enumerated bounded folders."""
     pending = deque([(root, 0)])
     matches, reasons = [], set()
@@ -534,7 +546,7 @@ def _search_tree(root, pattern, config, max_depth, max_entries, max_results):
                             pending.append((canonical, depth + 1))
                         else:
                             reasons.add("depth_limit")
-                    elif stat.S_ISREG(metadata.st_mode) and fnmatchcase(entry.name.casefold(), pattern.casefold()):
+                    elif stat.S_ISREG(metadata.st_mode) and _filename_matches(entry.name, pattern, natural_name):
                         match = {"name": entry.name, "path": str(canonical), "type": "file",
                                  "modified_at": metadata.st_mtime}
                         cost = len(json.dumps(match, ensure_ascii=True))
@@ -565,9 +577,12 @@ def _search_tree(root, pattern, config, max_depth, max_entries, max_results):
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
 ))
 def search_files(path: str, pattern: str, max_depth: int = 5,
-                 max_entries: int = 4096, max_results: int = 50) -> CallToolResult:
+                 max_entries: int = 4096, max_results: int = 50, natural_name: bool = False) -> CallToolResult:
     """Find file basenames by case-insensitive glob under an absolute read root.
 
+    With natural_name enabled, spoken words also match observed filename words
+    regardless of separators, word order or an omitted extension. All plausible
+    matches are returned; no first-match guess is made.
     Searches names only, without following descendant links/junctions or reading
     contents. Depth 0 examines immediate files. Depth is capped at 16, entries
     at 10000, results at 200, traversal at 5 seconds and match metadata at 32 KiB.
@@ -579,6 +594,8 @@ def search_files(path: str, pattern: str, max_depth: int = 5,
         if (not isinstance(pattern, str) or not pattern or len(pattern) > 256
                 or any(char in pattern for char in '/\\') or any(ord(char) < 32 for char in pattern)):
             raise FilesystemPermissionError("invalid_arguments", "Supply a filename glob of at most 256 characters, without directory separators.")
+        if type(natural_name) is not bool:
+            raise FilesystemPermissionError("invalid_arguments", "Natural filename matching must be explicitly boolean.")
         for value, lower, upper in ((max_depth, 0, 16), (max_entries, 1, 10000), (max_results, 1, 200)):
             if type(value) is not int or not lower <= value <= upper:
                 raise FilesystemPermissionError("invalid_arguments", "Search limits must be integers within the documented bounds.")
@@ -590,7 +607,7 @@ def search_files(path: str, pattern: str, max_depth: int = 5,
             if not root.exists():
                 raise FileNotFoundError
             raise NotADirectoryError
-        matches, reasons, examined = _search_tree(root, pattern, config, max_depth, max_entries, max_results)
+        matches, reasons, examined = _search_tree(root, pattern, config, max_depth, max_entries, max_results, natural_name)
     except FilesystemPermissionError as error:
         return error_result(error.code, str(error))
     except FileNotFoundError:

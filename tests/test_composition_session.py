@@ -54,3 +54,22 @@ class CompositionSessionTests(unittest.TestCase):
         self.assertIn("Completed tools: read", summary)
         self.assertIn("Remaining tools: save", summary)
         self.assertTrue(session.closed)
+
+    def test_empty_file_search_stops_before_read_with_useful_feedback(self):
+        session = self.session()
+        session.steps = (SequenceStep('search'), SequenceStep('read'))
+        reply = SimpleNamespace(tool_result=ToolResult(True, {'structuredContent': {
+            'kind': 'filesystem_search', 'matches': [], 'partial': False}}), response_text='No matches.')
+        summary = session.observe(reply)
+        self.assertIn('No matching file', summary)
+        self.assertEqual(session.completed, ['search'])
+        self.assertTrue(session.closed)
+
+    def test_ambiguous_file_search_never_picks_first_match(self):
+        session = self.session()
+        session.steps = (SequenceStep('search'), SequenceStep('read'))
+        reply = SimpleNamespace(tool_result=ToolResult(True, {'structuredContent': {
+            'kind': 'filesystem_search', 'matches': [{'path': 'one'}, {'path': 'two'}]}}), response_text='Two matches.')
+        self.assertIn('ambiguous', session.observe(reply))
+        self.assertEqual(session.index, 1)
+        self.assertTrue(session.closed)

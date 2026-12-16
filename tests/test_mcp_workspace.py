@@ -57,6 +57,19 @@ class WorkspaceTests(WorkspaceFixture):
         self.configure(allowed_roots=[str(self.root / 'elsewhere')], workspace_roots=[str(desktop)])
         self.rejected('permission_denied', 'my desktop', 'search_files')
 
+    def test_spoken_search_pattern_matches_hyphenated_report(self):
+        from fnmatch import fnmatchcase
+        folder = self.root / 'live-validation'
+        folder.mkdir()
+        arguments = {'path': 'the live validation folder', 'pattern': '*Coda Validation Report*'}
+        resolved = workspace.resolve_arguments(self.definition, 'search_files', arguments)
+        self.assertEqual(resolved['path'], str(folder))
+        self.assertTrue(resolved['natural_name'])
+        self.assertEqual(resolved['pattern'], '*Coda Validation Report*')
+        self.assertEqual(arguments['pattern'], '*Coda Validation Report*')
+        absolute = dict(arguments, path=str(folder))
+        self.assertEqual(workspace.resolve_arguments(self.definition, 'search_files', absolute), absolute)
+
     def test_spoken_folder_reference_resolves_for_search_and_read(self):
         folder = self.root / 'live-validation'
         folder.mkdir()

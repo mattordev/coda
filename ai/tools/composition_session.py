@@ -130,4 +130,11 @@ class CompositionSession:
         self.responses.append(self.last_response)
         self.arguments = None
         self.waiting = None
+        payload = outcome.data.get("structuredContent", outcome.data) if isinstance(outcome.data, dict) else None
+        if isinstance(payload, dict) and payload.get("kind") == "filesystem_search" and self.index < len(self.steps):
+            matches = payload.get("matches")
+            if isinstance(matches, list) and not matches:
+                return self.summary("No matching file was found. Please give a more specific filename or folder.")
+            if isinstance(matches, list) and (len(matches) > 1 or payload.get("partial") or payload.get("truncated")):
+                return self.summary("The file search is ambiguous or incomplete. Please narrow the filename or folder before reading a file.")
         return None

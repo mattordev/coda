@@ -277,3 +277,13 @@ expand filesystem permissions. Ambiguous, blocked and linked locations are refus
 Planning selects identities from metadata first, then receives actual input
 schemas for only the selected tools to produce the final argument plan. Both
 model calls count toward the existing shared step/time budget.
+
+Natural folder searches enable the bundled filesystem search's `natural_name`
+mode. It compares the requested words with actual observed filename words,
+ignoring case, separators and word order; an extension need not be spoken.
+Conventional explicit glob searches retain their original default behaviour.
+All plausible names are returned within the existing traversal/grant limits.
+Composition refuses to read from an empty, ambiguous or partial file-search
+result and explains that the name or folder must be narrowed, rather than
+blindly binding the first result or inventing a pathname. This is bounded name
+matching, not an unrestricted semantic search of file contents.

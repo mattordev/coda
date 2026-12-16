@@ -127,6 +127,15 @@ def _matches(name, requested, tool):
             and spoken(Path(name).stem) == spoken(requested))
 
 
+def _prepared_reference(arguments, selected, tool):
+    prepared = deepcopy(arguments)
+    prepared['path'] = str(selected)
+    pattern = prepared.get('pattern')
+    if tool == 'search_files' and isinstance(pattern, str):
+        prepared['natural_name'] = True
+    return prepared
+
+
 def resolve_arguments(definition, tool, arguments, *, cancel_event=None):
     """Resolve only known bundled read tools; leave absolute/other tools intact."""
     if getattr(definition, 'bundled_server', None) != 'filesystem' or tool not in ('read_file', 'list_directory', 'search_files', 'search_content'):
@@ -151,9 +160,7 @@ def resolve_arguments(definition, tool, arguments, *, cancel_event=None):
             _fail('permission_denied', 'That named folder is outside the permitted filesystem locations. Configure its grant first.')
         if not candidate.is_dir():
             _fail('workspace_not_found', 'That named folder is unavailable. Configure its actual workspace location.')
-        prepared = deepcopy(arguments)
-        prepared['path'] = str(candidate.resolve())
-        return prepared
+        return _prepared_reference(arguments, candidate.resolve(), tool)
     if not roots:
         _fail('workspace_required', 'No filesystem workspace is configured. Set read.workspace_roots or provide an absolute path.')
     matches = set()
@@ -225,8 +232,6 @@ def resolve_arguments(definition, tool, arguments, *, cancel_event=None):
             _fail('workspace_changed', 'Filesystem configuration changed during resolution. Please request the action again.')
         if not _ordinary_path(selected) or not _authorized(selected, current_allowed, current_blocked):
             _fail('workspace_unsafe', 'The selected path is no longer accessible. Please request the action again.')
-        prepared = deepcopy(arguments)
-        prepared['path'] = str(selected)
-        return prepared
+        return _prepared_reference(arguments, selected, tool)
     except (OSError, RuntimeError):
         _fail('workspace_unavailable', 'The workspace could not be inspected safely. Please provide an absolute path or check filesystem configuration.')
