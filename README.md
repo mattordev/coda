@@ -494,9 +494,10 @@ Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.m
 
 Copyright (C) 2022-2026 Matthew Roberts (mattordev)
 
-### Tool composition (draft, opt-in)
+### Tool composition (opt-in; release pending)
 
-Dependent MCP requests are under review and default off. See
+Dependent MCP requests default off and are accepted for integration into develop,
+with v1.5.9 publication still pending. See
 [tool composition routing](docs/intent-routing.md#opt-in-dependent-tool-requests)
 and the [operator validation checklist](docs/tool-composition-validation.md).
 No release readiness is implied; current grants and per-step approval remain

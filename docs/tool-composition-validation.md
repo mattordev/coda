@@ -1,8 +1,20 @@
 # Tool composition: operator review and validation
 
-Status: implementation in draft review. No release, tag, version bump, promotion,
+Status: implementation accepted for integration into develop; release is pending.
+No release, tag, version bump, main promotion,
 or completed milestone is authorized by this document. The operator signs off
 release separately. Composition defaults off (`CODA_TOOL_COMPOSITION=0`).
+
+## Current acceptance
+
+The operator accepted the corrected voice workflow on 16 December and requested
+feature merge and completed-card cleanup. The final code revision is `44b975c`;
+its complete local run passes 1,544 tests with 20 platform/privilege skips.
+The final organization-hosted CI results, merge commit and board transitions are
+recorded in PR #331 and #276; they must be green before feature integration.
+This documentation-only status update does not alter that tested code. Earlier
+results and failed cases below are historical evidence, not alternative claims
+that incomplete checks passed. Release #278 remains a separate sign-off gate.
 
 ## Evidence ledger
 
