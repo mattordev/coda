@@ -122,3 +122,25 @@ obtain the rendered response as text. The original user question is retained for
 interpretation. This binding does not establish that the response is factually
 complete; inspect its evidence before accepting research/save quality. The
 operator's final release sign-off is still required independently of code review.
+
+
+## Repeated voice request and directory-plan variation
+
+Voice request 6dbbb19a completed actual filename search, file read and local-LLM
+summary in 30.43 seconds. The next voice request, after disabling debug, chose
+list_directory instead of search_files and stopped at the dependent read binding.
+This was not a second successful run or proof of repeated reliability.
+
+The correction derives listing child paths only from host-verified request
+provenance and observed safe child names. It filters a named find target and
+binds a unique complete file; it rejects traversal, missing provenance, ambiguity
+and partial observations. No model-supplied root becomes authority. The planner
+prefers search for a named file and documents that $file also supports a verified
+listing.
+
+Post-correction evidence: eight session tests, seven planner tests and 38 runtime
+integration tests pass (53 total), plus lint. A real listing/read replay with a
+fixed plan and local summary passes; two additional fully local-model-planned
+search/read/summary replays pass. All use a temporary in-memory manager granting
+only list/search/read. This is text/model/server evidence, not new audible
+playback acceptance, comprehensive reliability or final release sign-off.

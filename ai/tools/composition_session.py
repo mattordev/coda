@@ -1,6 +1,8 @@
 """One request-local sequence with approval and argument pauses."""
 from copy import deepcopy
 import json
+import re
+from pathlib import Path, PureWindowsPath
 from threading import Event, Timer
 import time
 
@@ -27,6 +29,40 @@ class SequenceCancellation:
                 return self.is_set()
             self.local.wait(0.05 if deadline is None else min(0.05, max(0, deadline - time.monotonic())))
         return True
+
+
+def _listing_binding_data(outcome, request):
+    """Derive paths from host provenance plus actually observed child names."""
+    payload = outcome.data.get("structuredContent", outcome.data) if isinstance(outcome.data, dict) else None
+    if not isinstance(payload, dict) or payload.get("kind") != "directory_listing":
+        return outcome.data
+    context = outcome.host_context
+    if not isinstance(context, dict) or context.get("tool") != "list_directory":
+        raise ValueError("Directory listing has no verified host path.")
+    root = context.get("arguments", {}).get("path")
+    if not isinstance(root, str) or not Path(root).is_absolute():
+        raise ValueError("Directory listing has no verified absolute path.")
+    target = re.search(r"\bfind\s+(?:(?:the|my)\s+)?(.+?)\s+in\s+", request, re.I)
+    def words(value):
+        return set(re.findall(r"[^\W_]+", value.casefold()))
+    requested = words(target[1]) if target else None
+    entries = payload.get("entries")
+    if not isinstance(entries, list) or len(entries) > 10000:
+        raise ValueError("Directory listing is invalid or exceeds its bound.")
+    matches = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("type") != "file":
+            continue
+        name = entry.get("name")
+        if (not isinstance(name, str) or name in ("", ".", "..")
+                or any(char in name for char in '/\\')
+                or PureWindowsPath(name).drive or Path(name).name != name):
+            raise ValueError("Directory listing contains an invalid child name.")
+        if requested and not requested.issubset(words(name)):
+            continue
+        matches.append(dict(entry, path=str(Path(root) / name)))
+    return {"structuredContent": {"kind": "filesystem_search", "matches": matches,
+        "partial": payload.get("partial") is True or payload.get("truncated") is True}}
 
 
 class CompositionSession:
@@ -123,14 +159,15 @@ class CompositionSession:
         self.index += 1
         self.waiting = None
         # Account for both retained binding data and presentation context.
-        encoded = json.dumps(outcome.data, ensure_ascii=False, allow_nan=False)
+        binding_data = _listing_binding_data(outcome, self.original_message)
+        encoded = json.dumps(binding_data, ensure_ascii=False, allow_nan=False)
         self.budget.retain(encoded)
         self.budget.retain(self.last_response)
         self.results.append(json.loads(encoded))
         self.responses.append(self.last_response)
         self.arguments = None
         self.waiting = None
-        payload = outcome.data.get("structuredContent", outcome.data) if isinstance(outcome.data, dict) else None
+        payload = binding_data.get("structuredContent", binding_data) if isinstance(binding_data, dict) else None
         if isinstance(payload, dict) and payload.get("kind") == "filesystem_search" and self.index < len(self.steps):
             matches = payload.get("matches")
             if isinstance(matches, list) and not matches:

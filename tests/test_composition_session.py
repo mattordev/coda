@@ -73,3 +73,28 @@ class CompositionSessionTests(unittest.TestCase):
         self.assertIn('ambiguous', session.observe(reply))
         self.assertEqual(session.index, 1)
         self.assertTrue(session.closed)
+
+    def test_directory_listing_binds_only_observed_named_file_under_host_root(self):
+        from pathlib import Path
+        session = self.session()
+        session.original_message = 'Find the Coda Validation Report in the reports folder, read it and summarise it'
+        session.steps = (SequenceStep('list'), SequenceStep('read', bindings={'path': ResultBinding(0, ('$file',))}))
+        root = str(Path.cwd())
+        outcome = ToolResult(True, {'structuredContent': {'kind': 'directory_listing', 'entries': [
+            {'name': 'coda-validation-report.txt', 'type': 'file'}, {'name': 'other.txt', 'type': 'file'}]}},
+            host_context={'tool': 'list_directory', 'arguments': {'path': root}})
+        self.assertIsNone(session.observe(SimpleNamespace(tool_result=outcome, response_text='Two files.')))
+        intent = Intent('read', 'Read', input_schema={'type': 'object', 'properties': {'path': {'type': 'string'}}})
+        self.assertEqual(session.resolve_arguments(lambda name: intent)['path'], str(Path(root) / 'coda-validation-report.txt'))
+
+    def test_listing_cannot_supply_its_own_root_or_traversal_path(self):
+        from pathlib import Path
+        from ai.tools.composition_session import _listing_binding_data
+        for name in ('../outside.txt', 'C:\\outside.txt', '/outside.txt'):
+            outcome = ToolResult(True, {'structuredContent': {'kind': 'directory_listing', 'entries': [
+                {'name': name, 'type': 'file'}]}}, host_context={'tool': 'list_directory', 'arguments': {'path': str(Path.cwd())}})
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                _listing_binding_data(outcome, 'read a file')
+        outcome = ToolResult(True, {'structuredContent': {'kind': 'directory_listing', 'entries': []}, 'path': str(Path.cwd())})
+        with self.assertRaises(ValueError):
+            _listing_binding_data(outcome, 'read a file')
