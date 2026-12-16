@@ -46,6 +46,16 @@ def _bound_value(binding, results, index):
             or not isinstance(binding.path, tuple) or len(binding.path) > 16):
         raise ValueError("Invalid result binding.")
     value = results[binding.step]
+    if binding.path == ("$file",):
+        payload = value.get("structuredContent", value) if isinstance(value, dict) else None
+        if (not isinstance(payload, dict) or payload.get("kind") != "filesystem_search"
+                or payload.get("partial") or payload.get("truncated")
+                or not isinstance(payload.get("matches"), list) or len(payload["matches"]) != 1):
+            raise ValueError("A unique complete file-search result is required.")
+        entry = payload["matches"][0]
+        if not isinstance(entry, dict) or entry.get("type") != "file" or not isinstance(entry.get("path"), str):
+            raise ValueError("The file-search result has no usable path.")
+        return entry["path"]
     for key in binding.path:
         if isinstance(value, dict) and isinstance(key, str):
             value = value[key]

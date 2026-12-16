@@ -117,8 +117,10 @@ def _generate_stream(
         "CODA_LLAMACPP_THINKING_CONTROL", "true",
     ).strip().lower() in ("true", "1", "yes", "on"):
         payload["chat_template_kwargs"] = {"enable_thinking": options.thinking}
-    if options is not None and options.json_output:
+    if options is not None and (options.json_output or options.response_schema is not None):
         payload["response_format"] = {"type": "json_object"}
+        if options.response_schema is not None:
+            payload["response_format"]["schema"] = options.response_schema
     if options is not None and options.max_tokens is not None:
         payload["max_tokens"] = options.max_tokens
     with ModelActivity(

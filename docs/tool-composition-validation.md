@@ -25,6 +25,27 @@ release separately. Composition defaults off (`CODA_TOOL_COMPOSITION=0`).
   at the validated code revision. Later documentation-only evidence updates do
   not change that code. No merge, promotion, tag or release has occurred.
 
+## Local-model replay after binding-format correction
+
+On 16 December, the metadata-only pass was changed to select tool names only;
+it no longer proposes ungrounded arguments/bindings. Selected-tool schemas and
+request-scoped server JSON Schema constraints shape the final plan. The host
+still rejects literal/bound collisions and same/future-step references.
+`$file` resolves only a unique, complete observed filesystem-search result.
+
+A direct real local-model replay of the report request then completed search and
+read through the actual bundled stdio server and generated a local-LLM summary.
+The temporary in-memory manager granted only search/read; no mutation or cloud
+provider was used, and no pending sequence remained. This proves the text/model/
+process path, not microphone recognition or audible playback. The synthetic
+report contains an expected-summary section, so this is not an independent
+summarisation-quality benchmark.
+
+All 88 relevant planner/runner/provider/generation/session/runtime/workload tests
+and errors-only lint passed for the correction. Earlier full-suite/platform
+results remain tied to their earlier recorded revision; a complete latest-head
+matrix and final operator voice acceptance remain outstanding. Release stays held.
+
 ## Manual automated checks
 
 Run from the repository root when convenient. Preserve complete failures and

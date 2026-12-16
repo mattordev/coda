@@ -45,3 +45,14 @@ class CompositionTests(unittest.TestCase):
             SequenceStep("echo", bindings={"value": ResultBinding(1)})])
         self.assertEqual(calls, [])
         self.assertEqual(result.stopped_at, 0)
+
+    def test_file_binding_requires_one_complete_observed_file(self):
+        from ai.tools.composition import _bound_value
+        payload = {'structuredContent': {'kind': 'filesystem_search', 'matches': [
+            {'path': '/observed/report.txt', 'type': 'file'}], 'partial': False}}
+        self.assertEqual(_bound_value(ResultBinding(0, ('$file',)), [payload], 1), '/observed/report.txt')
+        for changes in ({'matches': []}, {'partial': True}, {'matches': [
+                {'path': '/one', 'type': 'file'}, {'path': '/two', 'type': 'file'}]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                _bound_value(ResultBinding(0, ('$file',)), [
+                    {'structuredContent': payload['structuredContent'] | changes}], 1)

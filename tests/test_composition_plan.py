@@ -33,17 +33,19 @@ class CompositionPlanTests(unittest.TestCase):
         chosen = shortlist("tool7", registry)
         self.assertEqual([intent.name for intent in chosen.all()], ["tool7"])
 
-    def test_planning_requests_json_mode_once_and_retains_host_validation(self):
+    def test_selection_and_planning_request_json_mode_without_replay(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
         from ai.tools.composition_plan import plan_request
         from ai.tools.execution_budget import ExecutionBudget
-        generate = Mock(return_value=('{"steps":[{"tool":"echo","arguments":{}}]}', None))
+        generate = Mock(side_effect=[('{"tools":["echo"]}', None),
+                                    ('{"steps":[{"tool":"echo","arguments":{},"bindings":{}}]}', None)])
         provider = SimpleNamespace(generate_with_metadata=generate)
         with patch('ai.tools.composition_plan._get_local_classifier_provider', return_value=('llamacpp', provider)):
             steps = plan_request('echo hello', [Intent('echo', 'Echo')], ExecutionBudget(), None)
         self.assertEqual(steps[0].tool, 'echo')
-        generate.assert_called_once()
+        self.assertEqual(generate.call_count, 2)
+        self.assertIsNotNone(generate.call_args.kwargs['options'].response_schema)
         self.assertTrue(generate.call_args.kwargs['options'].json_output)
         self.assertFalse(generate.call_args.kwargs['options'].thinking)
 
@@ -52,7 +54,8 @@ class CompositionPlanTests(unittest.TestCase):
         from unittest.mock import Mock, patch
         from ai.tools.composition_plan import plan_request
         from ai.tools.execution_budget import ExecutionBudget
-        generate = Mock(return_value=('{"steps":[{"tool":"search","arguments":{"path":"the live validation folder"}}]}', None))
+        generate = Mock(side_effect=[('{"tools":["search"]}', None),
+                                    ('{"steps":[{"tool":"search","arguments":{"path":"the live validation folder"},"bindings":{}}]}', None)])
         intent = Intent('search', 'Search', input_schema={"type":"object","properties":{"path":{"type":"string"}}})
         with patch('ai.tools.composition_plan._get_local_classifier_provider', return_value=(
                 'llamacpp', SimpleNamespace(generate_with_metadata=generate))):
@@ -63,3 +66,21 @@ class CompositionPlanTests(unittest.TestCase):
         self.assertNotIn('input_schema', first['tools'][0])
         self.assertEqual(second['selected_tools'][0]['input_schema'], intent.input_schema)
         self.assertEqual(steps[0].arguments['path'], 'the live validation folder')
+
+    def test_tool_selection_rejects_unknown_names_before_argument_planning(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ai.tools.composition_plan import plan_request
+        from ai.tools.execution_budget import ExecutionBudget
+        generate = Mock(return_value=('{"tools":["invented"]}', None))
+        with patch('ai.tools.composition_plan._get_local_classifier_provider', return_value=(
+                'llamacpp', SimpleNamespace(generate_with_metadata=generate))):
+            with self.assertRaises(ValueError):
+                plan_request('find a report', [Intent('search', 'Search')], ExecutionBudget(), None)
+        generate.assert_called_once()
+
+    def test_literal_and_bound_path_remain_mutually_exclusive(self):
+        value = {"steps": [{"tool": "search"}, {"tool": "read", "arguments": {"path": "invented.txt"},
+                 "bindings": {"path": {"step": 0, "path": ["$file"]}}}]}
+        with self.assertRaisesRegex(ValueError, 'Invalid result binding'):
+            parse_plan(json.dumps(value), {'search', 'read'}, 4)
