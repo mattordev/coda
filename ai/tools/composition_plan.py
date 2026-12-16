@@ -1,5 +1,6 @@
 """Bounded local-only plans; external observations never select tool identities."""
 import json
+from dataclasses import replace
 from ai.intents.factory import _get_local_classifier_provider
 from ai.intents.registry import IntentRegistry
 from ai.intents.candidates import shortlist
@@ -75,7 +76,7 @@ def plan_request(message, intents, budget, cancel_event):
     generate = getattr(provider[1], "generate_with_metadata", None) or provider[1].generate
     response, error = call_generation(generate, [{"role": "system", "content": instructions},
                                                 {"role": "user", "content": payload}],
-                                      cancel_event=cancel_event, options=options_for(Workload.EXTRACTION))
+                                      cancel_event=cancel_event, options=replace(options_for(Workload.EXTRACTION), json_output=True))
     budget.check()
     if error or not response:
         raise PlanningError("The local planner could not produce a plan.")

@@ -157,6 +157,21 @@ class LlamaCppProviderTests(unittest.TestCase):
         response.close.assert_called()
         self.assertEqual(response.encoding, "utf-8")
 
+    def test_planner_json_mode_is_request_scoped(self):
+        from ai.providers.generation import GenerationOptions, Workload
+        response = self._stream_response([
+            "data: " + json.dumps({"choices": [{"delta": {"content": '{"steps":[]}'}, "finish_reason": "stop"}]}),
+            "data: [DONE]"])
+        session = mock.MagicMock()
+        session.post.return_value = response
+        with mock.patch.object(llamacpp, "get_model", return_value=("test-model", None)), mock.patch.object(
+                llamacpp.requests, "Session", return_value=session):
+            result = llamacpp.generate_with_metadata([], options=GenerationOptions(Workload.EXTRACTION, False, 128, json_output=True))
+        self.assertIsNone(result.error)
+        self.assertEqual(result.response, '{"steps":[]}')
+        self.assertEqual(session.post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
+        self.assertEqual(session.post.call_count, 1)
+
     def test_stream_ignores_keepalive_and_metadata_before_and_between_tokens(self):
         response = self._stream_response([
             ": keep-alive", "", "event: message", "id: 7", "retry: 1000", "data:",

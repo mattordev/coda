@@ -28,8 +28,11 @@ class GenerationOptions:
     thinking: bool | None = None
     max_tokens: int | None = None
     on_visible_text: Callable[[str], None] | None = None
+    json_output: bool = False
 
     def __post_init__(self):
+        if not isinstance(self.json_output, bool):
+            raise ValueError("json_output must be a boolean.")
         if self.on_visible_text is not None and not callable(self.on_visible_text):
             raise ValueError("on_visible_text must be callable or None.")
         if not isinstance(self.workload, Workload):

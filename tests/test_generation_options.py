@@ -20,7 +20,7 @@ class GenerationOptionsTests(unittest.TestCase):
         self.assertIsNone(default.max_tokens)
         with self.assertRaises(FrozenInstanceError):
             default.thinking = False
-        for kwargs in ({"workload": "conversation"}, {"thinking": 1},
+        for kwargs in ({"json_output": "true"}, {"workload": "conversation"}, {"thinking": 1},
                        {"thinking": "false"}, {"max_tokens": True},
                        {"max_tokens": 0}, {"max_tokens": -1}, {"max_tokens": 1.5}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
