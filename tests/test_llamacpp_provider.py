@@ -157,6 +157,36 @@ class LlamaCppProviderTests(unittest.TestCase):
         response.close.assert_called()
         self.assertEqual(response.encoding, "utf-8")
 
+    def test_stream_ignores_keepalive_and_metadata_before_and_between_tokens(self):
+        response = self._stream_response([
+            ": keep-alive", "", "event: message", "id: 7", "retry: 1000", "data:",
+            'data:{"choices":[{"delta":{"content":"hello"}}]}',
+            ":", "event: message", 'data: {"choices":[{"delta":{"content":" world"}}]}',
+            "data:[DONE]"])
+        session = mock.MagicMock()
+        session.post.return_value = response
+        with mock.patch.object(llamacpp, "get_model", return_value=("test-model", None)), mock.patch.object(
+                llamacpp.requests, "Session", return_value=session):
+            result, error = llamacpp.generate([{"role": "user", "content": "hi"}])
+        self.assertEqual((result, error), ("hello world", None))
+        self.assertEqual(session.post.call_count, 1)
+        response.close.assert_called()
+
+    def test_malformed_stream_is_not_ignored_or_replayed(self):
+        for line in ('data: not JSON', 'data: []', 'data: {"error":{"message":"private detail"}}'):
+            with self.subTest(line=line):
+                response = self._stream_response([line, "data: [DONE]"])
+                session = mock.MagicMock()
+                session.post.return_value = response
+                with mock.patch.object(llamacpp, "get_model", return_value=("test-model", None)), mock.patch.object(
+                        llamacpp.requests, "Session", return_value=session):
+                    result, error = llamacpp.generate([{"role": "user", "content": "hi"}])
+                self.assertIsNone(result)
+                self.assertIn("llama.cpp", error)
+                self.assertNotIn("private detail", error)
+                self.assertEqual(session.post.call_count, 1)
+                response.close.assert_called()
+
     def test_generate_discards_partial_response_when_cancelled(self):
         cancel_event = Event()
 

@@ -142,14 +142,29 @@ def _generate_stream(
                 if not line:
                     continue
 
-                if line.startswith("data: "):
-                    line = line[6:]
+                # SSE comments keep a connection alive while a model loads or
+                # processes its prompt. They carry no generated JSON content.
+                if line.startswith(":") or line.split(":", 1)[0] in ("event", "id", "retry"):
+                    continue
+                if line.startswith("data:"):
+                    line = line[5:]
+                    if line.startswith(" "):
+                        line = line[1:]
+                if not line.strip():
+                    continue
 
                 if line == "[DONE]":
                     completion.terminal = True
                     break
 
-                response_json = json.loads(line)
+                try:
+                    response_json = json.loads(line)
+                except (ValueError, TypeError):
+                    raise ValueError("llama.cpp returned invalid JSON stream data.") from None
+                if not isinstance(response_json, dict):
+                    raise ValueError("llama.cpp returned invalid JSON stream data.")
+                if response_json.get("error") is not None:
+                    raise ValueError("llama.cpp reported a streaming error.")
                 completion.observe_openai(response_json)
                 activity.finish('first server event received')
                 if collector is not None:
